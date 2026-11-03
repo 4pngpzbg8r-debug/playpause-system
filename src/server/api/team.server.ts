@@ -180,6 +180,8 @@ managementRouter.post('/api/team/local-users', manager, async (req, res, next) =
       const id = created.data.user.id;
       // Auth's insert trigger creates the application row outside this transaction.
       await connection.execute('UPDATE app_users SET role=?,active=TRUE,display_name=?,updated_at=clock_timestamp() WHERE id=?', [parsed.data.role, parsed.data.displayName, id]);
+      await connection.execute('INSERT INTO user_roles (user_id, role) VALUES (?, ?::pp_role) ON CONFLICT (user_id, role) DO NOTHING', [id, parsed.data.role]);
+      await connection.execute('DELETE FROM user_roles WHERE user_id=? AND role::text <> ?', [id, parsed.data.role]);
       const user = { id, email, username: null, name: parsed.data.displayName, role: parsed.data.role, active: true, isOwner: false, hasLocalPassword: true };
       const event = (await writeEvent(connection, actor.id, 'user', id, 'local_account_created', user, ['management']), true);
       await writeAudit(connection, actor.id, 'user.local_account_created', 'user', id, null, { email, role: parsed.data.role, displayName: parsed.data.displayName });
