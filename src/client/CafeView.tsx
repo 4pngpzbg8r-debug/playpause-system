@@ -101,7 +101,7 @@ export function CafeView({ user, data, lang, text, refresh, notify, mode }: View
       if (saved) setCart([]);
       return;
     }
-    const saved = await run(() => api('/api/public/cafe/orders', { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify({ items: cart.map(({ notes: itemNotes, ...line }) => ({ ...line, notes: itemNotes || null })), tableId: selectedTable?.active ? selectedTable.id : null, stationLabel: selectedTable ? `Table ${selectedTable.label}` : 'Takeaway' }) }), txt(lang, 'Order saved by the server.', 'تم حفظ الطلب على الخادم.'));
+    const saved = await run(() => api('/api/public/cafe/orders', { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify({ items: cart.map(({ notes: itemNotes, ...line }) => ({ ...line, notes: itemNotes || null })), tableId: selectedTable?.active ? selectedTable.id : null, stationLabel: selectedTable ? selectedTable.label : 'Takeaway' }) }), txt(lang, 'Order saved by the server.', 'تم حفظ الطلب على الخادم.'));
     if (saved) setCart([]);
   };
   const setOrderStatus = (order: any, status: string) => {
