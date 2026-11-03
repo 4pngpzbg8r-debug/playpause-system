@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Bell, Coffee, LayoutDashboard, LogOut, Moon, Settings, ShieldCheck, Sun, Users, Utensils, WalletCards, Baby, Boxes, BadgePercent, UserRound, RefreshCw, Link2, ClipboardList, ScrollText, Mail, KeyRound, UserPlus } from 'lucide-react';
-import { signInWithPassword, signUpAccount, requestPasswordReset, signOutEverywhere } from './authBridge.js';
+import { signInWithUsername, setupOwnerAccount, signOutEverywhere } from './authBridge.js';
 import { api, ApiError, formatMoney, idempotencyKey } from './api.js';
 import { t as translate, type Language } from './i18n.js';
 import type { AppData, Notice, NoticeType, NetworkState, Role, User } from './types.js';
@@ -59,6 +59,9 @@ export function App() {
   const [data, setData] = useState<AppData>(emptyData);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [network, setNetwork] = useState<NetworkState>('connecting');
+  const [lastSynced, setLastSynced] = useState<number | null>(null);
+  const [, setClock] = useState(0);
+  useEffect(() => { const t = window.setInterval(() => setClock((x) => x + 1), 15_000); return () => window.clearInterval(t); }, []);
   const [busy, setBusy] = useState(false);
   const channelRef = useRef<any>(null);
   const reloadTimer = useRef<number | null>(null);
@@ -94,7 +97,7 @@ export function App() {
       jobs.push(['menu', `/api/public/menu${role === 'management' ? '?includeInactive=true' : ''}`], ['orders', '/api/public/cafe/orders']);
     }
     jobs.push(['shifts', '/api/public/shifts']);
-    if (role === 'management') jobs.push(['inventory', '/api/public/inventory'], ['users', '/api/public/team/users'], ['invites', '/api/public/team/invites'], ['report', '/api/public/reports/daily'], ['imports', '/api/public/menu/imports'], ['audit', '/api/public/audit?limit=100']);
+    if (role === 'management') jobs.push(['inventory', '/api/public/inventory'], ['users', '/api/public/team/users'], ['report', '/api/public/reports/daily'], ['imports', '/api/public/menu/imports'], ['audit', '/api/public/audit?limit=100']);
     const results = await Promise.allSettled(jobs.map(([, path]) => api<any>(path)));
     const failed = results.flatMap((result, index) => result.status === 'rejected' ? [jobs[index]![0]] : []);
     const next: Partial<AppData> = {};
@@ -119,6 +122,7 @@ export function App() {
     setData((previous) => ({ ...previous, ...next }));
     if (failed.length) setNetwork('error');
     else setNetwork('online');
+    if (results.some((x) => x.status === 'fulfilled')) setLastSynced(Date.now());
     return { complete: failed.length === 0, failed };
   }, [me]);
 
@@ -220,8 +224,7 @@ export function App() {
   const signIn = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true);
     try {
-      const { error } = await signInWithPassword(loginEmail.trim().toLowerCase(), localPassword);
-      if (error) throw new Error(error.message);
+      await signInWithUsername(loginEmail.trim().toLowerCase(), localPassword);
       setLocalPassword('');
       notify(lang === 'ar' ? 'تم تسجيل الدخول بأمان.' : 'Signed in securely.', 'success');
       await loadIdentity();
@@ -231,21 +234,9 @@ export function App() {
   const signUp = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true);
     try {
-      const { data, error } = await signUpAccount(signupEmail.trim().toLowerCase(), signupPassword, ownerName.trim());
-      if (error) throw new Error(error.message);
-      setSignupPassword('');
-      if (data.session) { notify(lang === 'ar' ? 'تم إنشاء الحساب.' : 'Account created.', 'success'); await loadIdentity(); }
-      else { setSignupSent(true); notify(lang === 'ar' ? 'تحقق من بريدك الإلكتروني لتأكيد الحساب.' : 'Check your email to confirm the account.', 'info'); }
-    } catch (error: any) { notify(error.message || text('error'), 'error'); }
-    finally { setBusy(false); }
-  };
-  const forgot = async (event: React.FormEvent) => {
-    event.preventDefault(); setBusy(true);
-    try {
-      const { error } = await requestPasswordReset(loginEmail.trim().toLowerCase());
-      if (error) throw new Error(error.message);
-      notify(lang === 'ar' ? 'إذا كان البريد مسجلًا فستصل رسالة إعادة التعيين.' : 'If that email is registered, a reset link is on its way.', 'success');
-      setAuthMode('signin');
+      await setupOwnerAccount(loginEmail.trim().toLowerCase(), ownerName.trim(), localPassword);
+      setLocalPassword('');
+      notify(lang === 'ar' ? 'تم إنشاء الحساب.' : 'Account created.', 'success'); await loadIdentity();
     } catch (error: any) { notify(error.message || text('error'), 'error'); }
     finally { setBusy(false); }
   };
@@ -271,39 +262,21 @@ export function App() {
     <img className="auth-logo" src="/assets/playpause-mark.png" alt="PLAYPAUSE"/><p className="eyebrow">BUSINESS OPERATING SYSTEM</p>
     <h1>{auth === 'setup' ? text('setupManager') : auth === 'unassigned' ? (lang === 'ar' ? 'الحساب غير مخصص' : 'Account not assigned') : authMode === 'signup' ? text('createAccount') : authMode === 'forgot' ? text('forgotPassword') : text('signIn')}</h1>
     <p className="auth-copy">{auth === 'setup' ? text('ownerSetupCopy') : auth === 'unassigned' ? text('noAccount') : authMode === 'signup' ? text('signUpCopy') : authMode === 'forgot' ? text('forgotCopy') : text('signInCopy')}</p>
-    {auth === 'setup' ? <form className="stack" onSubmit={(event) => { setSignupEmail(loginEmail); void signUp(event); }}>
+    {auth === 'setup' ? <form className="stack" onSubmit={(event) => void signUp(event)}>
       <label className="field"><span className="field-label">{text('fullName')}</span><Input autoComplete="name" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} required maxLength={80}/></label>
-      <label className="field"><span className="field-label">{text('email')}</span><Input autoComplete="email" type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} required maxLength={191}/></label>
+      <label className="field"><span className="field-label">{lang === 'ar' ? 'اسم المستخدم' : 'Username'}</span><Input autoComplete="username" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} required minLength={3} maxLength={32} pattern="[A-Za-z0-9._\-]+"/></label>
       <label className="field"><span className="field-label">{text('password')}</span><Input autoComplete="new-password" type="password" value={localPassword} onChange={(e) => setLocalPassword(e.target.value)} required minLength={8} maxLength={128}/></label>
       <Button type="submit" loading={busy}><UserPlus size={16}/>{text('createOwnerAccount')}</Button>
       {signupSent && <Alert kind="info">{text('checkEmail')}</Alert>}
     </form> : auth === 'unassigned' ? <>
       <Alert kind="warning">{text('noAccount')}</Alert>
       <Button kind="secondary" loading={busy} onClick={() => void logout()}><LogOut size={16}/>{text('logout')}</Button>
-    </> : signupSent ? <div className="stack">
-      <Alert kind="info">{text('checkEmail')}</Alert>
-      <Button kind="secondary" loading={busy} onClick={() => { setSignupSent(false); setAuthMode('signin'); }}><Mail size={16}/>{text('backToSignIn')}</Button>
-    </div> : authMode === 'signup' ? <form className="stack" onSubmit={(event) => void signUp(event)}>
-      <label className="field"><span className="field-label">{text('fullName')}</span><Input autoComplete="name" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} required maxLength={80}/></label>
-      <label className="field"><span className="field-label">{text('email')}</span><Input autoComplete="email" type="email" value={signupEmail} onChange={(e) => setSignupEmail(e.target.value)} required maxLength={191}/></label>
-      <label className="field"><span className="field-label">{text('password')}</span><Input autoComplete="new-password" type="password" value={signupPassword} onChange={(e) => setSignupPassword(e.target.value)} required minLength={8} maxLength={128}/></label>
-      <Button type="submit" loading={busy}><UserPlus size={16}/>{text('createAccount')}</Button>
-      <button type="button" className="text-button" onClick={() => setAuthMode('signin')}>{text('backToSignIn')}</button>
-    </form> : authMode === 'forgot' ? <form className="stack" onSubmit={(event) => void forgot(event)}>
-      <label className="field"><span className="field-label">{text('email')}</span><Input autoComplete="email" type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} required maxLength={191}/></label>
-      <Button type="submit" loading={busy}><KeyRound size={16}/>{text('sendResetLink')}</Button>
-      <button type="button" className="text-button" onClick={() => setAuthMode('signin')}>{text('backToSignIn')}</button>
-    </form> : <>
-      <form className="stack" onSubmit={(event) => void signIn(event)}>
-        <label className="field"><span className="field-label">{text('email')}</span><Input autoComplete="email" type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} required maxLength={191}/></label>
-        <label className="field"><span className="field-label">{text('password')}</span><Input autoComplete="current-password" type="password" value={localPassword} onChange={(e) => setLocalPassword(e.target.value)} maxLength={128} required/></label>
-        <Button type="submit" loading={busy}>{text('signIn')}</Button>
-      </form>
-      <div className="stack">
-        <Button kind="secondary" loading={busy} onClick={() => setAuthMode('signup')}><UserPlus size={16}/>{text('createAccount')}</Button>
-        <button type="button" className="text-button" onClick={() => setAuthMode('forgot')}>{text('forgotPassword')}</button>
-      </div>
-    </>}
+    </> : <form className="stack" onSubmit={(event) => void signIn(event)}>
+      <label className="field"><span className="field-label">{lang === 'ar' ? 'اسم المستخدم' : 'Username'}</span><Input autoComplete="username" autoCapitalize="none" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} required maxLength={191}/></label>
+      <label className="field"><span className="field-label">{text('password')}</span><Input autoComplete="current-password" type="password" value={localPassword} onChange={(e) => setLocalPassword(e.target.value)} maxLength={128} required/></label>
+      <Button type="submit" loading={busy}>{text('signIn')}</Button>
+      <small className="subtle-note">{lang === 'ar' ? 'نسيت كلمة المرور؟ اطلب من المدير إعادة تعيينها من صفحة الفريق.' : 'Forgot your password? Ask a manager to reset it from the Team page.'}</small>
+    </form>}
     <div className="auth-footer"><button className="text-button" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{text('language')}</button><span>•</span><span>PLAYPAUSE</span></div>
   </div></main>;
 
@@ -326,15 +299,16 @@ export function App() {
     case 'messages': content = <MessagesView {...props}/>; break;
     default: content = <SettingsView {...props} theme={theme} dark={dark} setTheme={setTheme} setDark={setDark} setLang={setLang}/>;
   }
+  const syncAgo = (() => { if (!lastSynced) return lang === 'ar' ? 'لم تتم المزامنة بعد' : 'not synced yet'; const sec = Math.round((Date.now() - lastSynced) / 1000); const time = new Date(lastSynced).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); if (sec < 30) return lang === 'ar' ? `آخر تحديث الآن (${time})` : `updated just now (${time})`; const min = Math.round(sec / 60); return lang === 'ar' ? `آخر تحديث منذ ${Math.max(1, min)} د (${time})` : `updated ${Math.max(1, min)} min ago (${time})`; })();
   const networkKind = network === 'online' ? 'success' : network === 'offline' ? 'danger' : network === 'error' ? 'warning' : 'neutral';
   return <div className="app-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
     <aside className="sidebar">
       <div className="brand-lockup"><img src="/assets/playpause-mark.png" alt=""/><div><strong>PLAYPAUSE</strong><small>{text('welcome')}</small></div></div>
       <div className="sidebar-user"><div className="avatar">{(me.name || me.email || me.username || '?').slice(0,1).toLocaleUpperCase()}</div><div className="sidebar-user-text"><b>{me.name}</b><small>{text(me.role)}</small></div></div>
       <nav className="main-nav" aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'}>{pagesForRole.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} onClick={() => setPage(key)} aria-current={page === key ? 'page' : undefined}><Icon size={18}/><span>{text(label)}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className={`sync-state sync-${networkKind}`}><span className={`sync-dot sync-dot-${network}`}/><span>{text(statusText[network])}</span></div><div className="sidebar-actions"><button aria-label={text('refresh')} title={text('refresh')} onClick={() => void runRefresh()}><RefreshCw size={16}/></button><button aria-label={text('logout')} title={text('logout')} onClick={() => void logout()}><LogOut size={16}/></button></div><small className="version-label">PLAYPAUSE • {me.role === 'management' ? 'MANAGEMENT' : 'POS'}</small></div>
+      <div className="sidebar-bottom"><div className={`sync-state sync-${networkKind}`}><span className={`sync-dot sync-dot-${network}`}/><span>{text(statusText[network])} · {syncAgo}</span></div><div className="sidebar-actions"><button aria-label={text('refresh')} title={text('refresh')} onClick={() => void runRefresh()}><RefreshCw size={16}/></button><button aria-label={text('logout')} title={text('logout')} onClick={() => void logout()}><LogOut size={16}/></button></div><small className="version-label">PLAYPAUSE • {me.role === 'management' ? 'MANAGEMENT' : 'POS'}</small></div>
     </aside>
-    <main className="main-panel"><header className="topbar"><div className="topbar-title"><span className="topbar-kicker">PLAYPAUSE OPERATIONS</span><strong>{header ? text(header.label) : text('welcome')}</strong></div><div className="topbar-actions"><span className={`network-pill ${networkKind}`}><span className={`sync-dot sync-dot-${network}`}/>{text(statusText[network])}</span><button className="icon-button" aria-label={lang === 'ar' ? 'تبديل السمة الداكنة' : 'Toggle dark mode'} onClick={() => setDark((x) => !x)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label={text('language')} onClick={() => setLang((x) => x === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'EN' : 'ع'}</button><div className="topbar-avatar">{(me.name || me.username || '?').slice(0,1).toLocaleUpperCase()}</div></div></header>
+    <main className="main-panel"><header className="topbar"><div className="topbar-title"><span className="topbar-kicker">PLAYPAUSE OPERATIONS</span><strong>{header ? text(header.label) : text('welcome')}</strong></div><div className="topbar-actions"><span className={`network-pill ${networkKind}`} title={lastSynced ? new Date(lastSynced).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB') : ''}><span className={`sync-dot sync-dot-${network}`}/>{text(statusText[network])}<span className="sync-time">· {syncAgo}</span></span><button className="icon-button" aria-label={lang === 'ar' ? 'تبديل السمة الداكنة' : 'Toggle dark mode'} onClick={() => setDark((x) => !x)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label={text('language')} onClick={() => setLang((x) => x === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'EN' : 'ع'}</button><div className="topbar-avatar">{(me.name || me.username || '?').slice(0,1).toLocaleUpperCase()}</div></div></header>
       <div className="workspace-content">{content}</div>
     </main>
     <MessengerWidget {...props}/>

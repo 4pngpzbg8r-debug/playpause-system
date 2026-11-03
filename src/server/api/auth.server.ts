@@ -9,7 +9,48 @@ const credentials = z.object({
   currentPassword: z.string().min(1).max(128).optional(),
 }).strict().refine(input => input.displayName !== undefined || input.password !== undefined);
 
+const usernameRule = z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,32}$/);
+const loginSchema = z.object({ login: z.string().trim().min(1).max(191), password: z.string().min(1).max(128) }).strict();
+const ownerSchema = z.object({ username: usernameRule, displayName: z.string().trim().min(1).max(191), password: z.string().min(8).max(128) }).strict();
+export const syntheticEmail = (username: string) => `${username.toLowerCase()}@users.playpause.app`;
+
+function publicAuthClient() {
+  return import('@supabase/supabase-js').then(({ createClient }) => createClient(process.env['SUPABASE_URL']!, process.env['SUPABASE_PUBLISHABLE_KEY']!, { auth: { persistSession: false, autoRefreshToken: false } }));
+}
+
 export const routes: ApiRoute[] = [
+  { method: 'POST', pattern: '/api/auth/login', handler: async ({ request }) => {
+    // Username (or email) + password sign-in. The username→email lookup stays
+    // on the server so account emails are never exposed to anonymous callers.
+    const parsed = loginSchema.safeParse(await readJson(request));
+    const denied = () => Response.json({ error: 'invalid_credentials', message: 'Incorrect username or password.' }, { status: 401 });
+    if (!parsed.success) return denied();
+    const { login, password } = parsed.data;
+    let email = login.toLowerCase();
+    if (!email.includes('@')) {
+      const { first } = await import('../db.server');
+      const found = await first<{ email: string | null }>('SELECT email FROM app_users WHERE lower(username) = ? AND active = TRUE LIMIT 1', [email]);
+      if (!found?.email) return denied();
+      email = found.email;
+    }
+    const client = await publicAuthClient();
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    if (error || !data.session) return denied();
+    return Response.json({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+  } },
+  { method: 'POST', pattern: '/api/auth/setup-owner', handler: async ({ request }) => {
+    const parsed = ownerSchema.safeParse(await readJson(request));
+    if (!parsed.success) return Response.json({ error: 'invalid_owner', message: 'Username: 3–32 letters, numbers, dot, dash or underscore. Password: at least 8 characters.' }, { status: 400 });
+    const { first, execute } = await import('../db.server');
+    const state = await first<{ setup_complete: boolean }>('SELECT setup_complete FROM app_state WHERE id = 1');
+    const users = await first<{ total: string }>('SELECT COUNT(*) AS total FROM app_users');
+    if (!state || state.setup_complete || Number(users?.total || 0) > 0) return Response.json({ error: 'setup_closed', message: 'The owner account already exists.' }, { status: 409 });
+    const { getSupabaseAdmin } = await import('../supabase.server');
+    const created = await getSupabaseAdmin().auth.admin.createUser({ email: syntheticEmail(parsed.data.username), password: parsed.data.password, email_confirm: true, user_metadata: { full_name: parsed.data.displayName } });
+    if (created.error || !created.data.user) return Response.json({ error: 'owner_create_failed', message: created.error?.message || 'Account creation failed.' }, { status: 400 });
+    await execute('UPDATE app_users SET username = ?, display_name = ?, updated_at = clock_timestamp() WHERE id = ?', [parsed.data.username, parsed.data.displayName, created.data.user.id]);
+    return Response.json({ ok: true }, { status: 201 });
+  } },
   { method: 'GET', pattern: '/api/me', handler: async ({ request }) => {
     // Identity probe: callable without a token so the client can tell an
     // unconfigured system (owner setup screen) from a plain signed-out visit.

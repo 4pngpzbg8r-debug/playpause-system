@@ -145,7 +145,7 @@ const revokeUserRealtime = (_id: string) => {};
 const managementRouter = { get: (p: string, _: unknown, h: LegacyHandler) => register('GET', p, true, h), post: (p: string, _: unknown, h: LegacyHandler) => register('POST', p, true, h), patch: (p: string, _: unknown, h: LegacyHandler) => register('PATCH', p, true, h), delete: (p: string, _: unknown, h: LegacyHandler) => register('DELETE', p, true, h) };
 const roleSchema = z.enum(['management', 'kids_cashier', 'cafe_cashier']);
 const inviteSchema = z.object({ email: z.string().trim().email().max(254), role: roleSchema }).strict();
-const localUserSchema = z.object({ email: z.string().trim().email().max(254), password: z.string().min(12).max(128).optional(), displayName: z.string().trim().min(1).max(191), role: roleSchema }).strict();
+const localUserSchema = z.object({ username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,32}$/), email: z.string().trim().email().max(254).optional(), password: z.string().min(12).max(128).optional(), displayName: z.string().trim().min(1).max(191), role: roleSchema }).strict();
 const localPasswordSchema = z.object({ password: z.string().min(12).max(128).optional(), newPassword: z.string().min(12).max(128).optional() }).strict().refine(x => Boolean(x.password || x.newPassword));
 const uuidSchema = z.string().uuid();
 
@@ -164,7 +164,8 @@ managementRouter.post('/api/team/local-users', manager, async (req, res, next) =
   let key: string;
   try { key = legacyKey(req); } catch (error: any) { return res.status(error.status || 400).json({ error: error.code || 'idempotency_key_required' }); }
   
-  const email = parsed.data.email.toLowerCase();
+  const username = parsed.data.username;
+  const email = (parsed.data.email || `${username}@users.playpause.app`).toLowerCase();
   try {
     const result = await withTransaction(async (connection) => {
       await lockAppState(connection);
@@ -172,6 +173,8 @@ managementRouter.post('/api/team/local-users', manager, async (req, res, next) =
       if (duplicate) return { response: duplicate, event: null, created: false };
       const existing = await connection.rows('SELECT id FROM app_users WHERE lower(email)=? LIMIT 1', [email]);
       if (existing.length) throw Object.assign(new Error('That email is already assigned.'), { status: 409, code: 'email_in_use' });
+      const takenName = await connection.rows('SELECT id FROM app_users WHERE lower(username)=? LIMIT 1', [username]);
+      if (takenName.length) throw Object.assign(new Error('That username is already taken.'), { status: 409, code: 'username_in_use' });
       const initialPassword = parsed.data.password || randomBytes(9).toString('base64url');
       const { getSupabaseAdmin } = await import('../supabase.server');
       const admin = getSupabaseAdmin();
@@ -179,12 +182,12 @@ managementRouter.post('/api/team/local-users', manager, async (req, res, next) =
       if (created.error || !created.data.user) throw Object.assign(new Error(created.error?.message || 'Account creation failed.'), { status: 400, code: 'local_user_create_failed' });
       const id = created.data.user.id;
       // Auth's insert trigger creates the application row outside this transaction.
-      await connection.execute('UPDATE app_users SET role=?,active=TRUE,display_name=?,updated_at=clock_timestamp() WHERE id=?', [parsed.data.role, parsed.data.displayName, id]);
+      await connection.execute('UPDATE app_users SET role=?,active=TRUE,display_name=?,username=?,updated_at=clock_timestamp() WHERE id=?', [parsed.data.role, parsed.data.displayName, username, id]);
       await connection.execute('INSERT INTO user_roles (user_id, role) VALUES (?, ?::pp_role) ON CONFLICT (user_id, role) DO NOTHING', [id, parsed.data.role]);
       await connection.execute('DELETE FROM user_roles WHERE user_id=? AND role::text <> ?', [id, parsed.data.role]);
-      const user = { id, email, username: null, name: parsed.data.displayName, role: parsed.data.role, active: true, isOwner: false, hasLocalPassword: true };
+      const user = { id, email, username, name: parsed.data.displayName, role: parsed.data.role, active: true, isOwner: false, hasLocalPassword: true };
       const event = (await writeEvent(connection, actor.id, 'user', id, 'local_account_created', user, ['management']), true);
-      await writeAudit(connection, actor.id, 'user.local_account_created', 'user', id, null, { email, role: parsed.data.role, displayName: parsed.data.displayName });
+      await writeAudit(connection, actor.id, 'user.local_account_created', 'user', id, null, { username, role: parsed.data.role, displayName: parsed.data.displayName });
       const response = { user, ...(!parsed.data.password ? { initialPassword } : {}) };
       await saveIdempotent(connection, key, actor.id, 'team_local_user.create', response);
       return { response, event: true, created: true };
