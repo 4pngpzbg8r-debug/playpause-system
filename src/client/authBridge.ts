@@ -17,6 +17,25 @@ export async function signInWithPassword(email: string, password: string) {
   return supabase.auth.signInWithPassword({ email, password });
 }
 
+async function postJson(path: string, body: unknown) {
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload?.message || 'Request failed');
+  return payload;
+}
+
+// Username (or email) + password sign-in; the server resolves the username.
+export async function signInWithUsername(login: string, password: string) {
+  const tokens = await postJson('/api/public/auth/login', { login, password });
+  const { error } = await supabase.auth.setSession({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
+  if (error) throw new Error(error.message);
+}
+
+export async function setupOwnerAccount(username: string, displayName: string, password: string) {
+  await postJson('/api/public/auth/setup-owner', { username, displayName, password });
+  await signInWithUsername(username, password);
+}
+
 export async function signUpAccount(email: string, password: string, fullName: string) {
   return supabase.auth.signUp({
     email,
