@@ -269,6 +269,8 @@ managementRouter.patch('/api/team/users/:id', manager, async (req, res, next) =>
       const nameChanged = displayName !== undefined && displayName !== target.display_name;
       const nextVersion = accessChanged || nameChanged ? Math.max(Date.now(), Number(target.session_version) + 1) : Number(target.session_version);
       await connection.execute('UPDATE app_users SET role=?,active=?,display_name=?,updated_at=to_timestamp(?::double precision/1000) WHERE id=?', [role.data, isActive, displayName ?? target.display_name, nextVersion, id]);
+      await connection.execute('INSERT INTO user_roles (user_id, role) VALUES (?, ?::pp_role) ON CONFLICT (user_id, role) DO NOTHING', [id, role.data]);
+      await connection.execute('DELETE FROM user_roles WHERE user_id=? AND role::text <> ?', [id, role.data]);
       if (nameChanged) await writeAudit(connection, actor.id, 'user.display_name_updated', 'user', id, { displayName: target.display_name }, { displayName });
       const response = { user: { id, role: role.data, active: isActive, sessionVersion: nextVersion, ...(displayName !== undefined ? { name: displayName, displayName } : {}) } };
       const event = accessChanged ? (await writeEvent(connection, actor.id, 'user', id, 'access_updated', { id, role: role.data, active: isActive }, ['management']), true) : null;
