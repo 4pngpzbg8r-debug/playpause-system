@@ -16,3 +16,4 @@
 - Media uploads land in the private `playpause-media` bucket under keys `playpause/<kind>/<uuid>.<ext>` (enforced by the menu item schema) and are served via `/api/public/media/<key>`; the bucket cannot be public in this workspace.
 - Client API calls go through `/api/public/...` (the published-site auth bypass prefix); the dispatcher in `src/server/api/router.server.ts` strips the prefix and enforces bearer-auth roles per route.
 - Direct messages are realtime-visible only to sender/recipient; channel messages by area role via the `pp_team_messages_read` policy.
+- Staff sign in with username + password: `/api/auth/login` resolves username→email server-side and returns a session; new staff/owner get a synthetic `<username>@users.playpause.app` auth email. Invitations are no longer used in the UI. Why: no email provider and no email exposure to anonymous callers.
