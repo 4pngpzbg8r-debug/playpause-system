@@ -8,6 +8,8 @@ export function publicImageUrl(imageKey: string): string {
 }
 
 export function mediaUploadPath(kind: string, filename: string): string {
-  const safeName = filename.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80) || 'image';
-  return `${kind}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+  // The menu item schema validates image keys as playpause/<kind>/<uuid>.<ext>;
+  // uploads always pass a sanitized uuid.ext filename here.
+  const safeName = filename.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-120) || 'image';
+  return `playpause/${kind}/${safeName}`;
 }
