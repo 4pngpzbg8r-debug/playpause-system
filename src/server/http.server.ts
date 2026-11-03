@@ -65,7 +65,7 @@ export async function requireUser(request: Request, roles?: Role[]): Promise<App
     email: found.email,
     username: found.username,
     display_name: found.display_name,
-    role: found.role as Role,
+    role: authoritativeRole,
     active: true,
     is_owner: Boolean(found.is_owner),
     permissions_json: found.permissions_json,
