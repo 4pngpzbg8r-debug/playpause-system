@@ -1274,6 +1274,24 @@ export type Database = {
         }
         Relationships: []
       }
+      user_roles: {
+        Row: {
+          id: string
+          role: Database["public"]["Enums"]["pp_role"]
+          user_id: string
+        }
+        Insert: {
+          id?: string
+          role: Database["public"]["Enums"]["pp_role"]
+          user_id: string
+        }
+        Update: {
+          id?: string
+          role?: Database["public"]["Enums"]["pp_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -1283,7 +1301,7 @@ export type Database = {
       pp_is_active_user: { Args: never; Returns: boolean }
     }
     Enums: {
-      [_ in never]: never
+      pp_role: "management" | "kids_cashier" | "cafe_cashier"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1410,6 +1428,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      pp_role: ["management", "kids_cashier", "cafe_cashier"],
+    },
   },
 } as const
