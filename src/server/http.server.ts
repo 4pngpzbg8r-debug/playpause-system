@@ -51,12 +51,15 @@ export async function requireUser(request: Request, roles?: Role[]): Promise<App
   const admin = getSupabaseAdmin();
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) throw new HttpError(401, 'authentication_required');
-  const found = await first<AppUser & { active: boolean | null; is_owner: boolean | null }>(
-    'SELECT id, email, username, display_name, role, active, is_owner, permissions_json FROM app_users WHERE id = ? LIMIT 1',
+  const found = await first<AppUser & { active: boolean | null; is_owner: boolean | null; user_role: string | null }>(
+    'SELECT u.id, u.email, u.username, u.display_name, u.active, u.is_owner, u.permissions_json, r.role::text AS user_role'
+    + ' FROM app_users u LEFT JOIN user_roles r ON r.user_id = u.id WHERE u.id = ? LIMIT 1',
     [data.user.id],
   );
   if (!found || !found.active) throw new HttpError(403, 'account_not_authorized');
-  if (roles && !roles.includes(found.role)) throw new HttpError(403, 'permission_denied');
+  const authoritativeRole = found.user_role as Role | null;
+  if (!authoritativeRole) throw new HttpError(403, 'account_not_authorized');
+  if (roles && !roles.includes(authoritativeRole)) throw new HttpError(403, 'permission_denied');
   return {
     id: found.id,
     email: found.email,
