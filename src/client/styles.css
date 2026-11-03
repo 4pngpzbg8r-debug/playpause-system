@@ -260,3 +260,6 @@ html[dir="rtl"] .messenger-message.mine { border-radius:15px 15px 15px 5px; }
 .shift-variance dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
 .shift-variance dl>div{display:grid;gap:4px}.shift-variance dt{font-size:.8rem;color:var(--muted-2)}.shift-variance dd{margin:0;color:var(--foreground);font-weight:700;font-variant-numeric:tabular-nums}
 @media(max-width:620px){.shift-variance dl{grid-template-columns:1fr}.shift-close-modal{width:calc(100vw - 20px);padding:16px}.menu-list-image{width:44px;height:44px}}
+
+.sync-time { font-weight:600; opacity:.8; }
+@media (max-width: 700px) { .network-pill .sync-time { display:none; } }
