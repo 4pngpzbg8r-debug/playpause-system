@@ -7,5 +7,6 @@
 ## Open
 - [ ] Menu PDF import only handles UTF-8 text or PDF with pre-extracted `text`; PDF-only uploads return 422. Options: add a worker-compatible PDF text extractor, or document the txt/pre-extracted path with the user.
 - [ ] Production runtime role equivalence for the API connection (verified only for `sandbox_exec` in dev).
-- [ ] Publish + post-publish checks (secrets, redirects, invite links on the live domain).
+- [ ] Publish + post-publish checks (secrets, redirects on the live domain).
+- [x] Username + password login (invites removed); sync status + last-updated indicator.
 - [ ] Remaining UI pages to spot-check: pricing, memberships, inventory, reports, audit, settings.
