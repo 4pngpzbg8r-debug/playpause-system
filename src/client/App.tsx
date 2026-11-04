@@ -12,6 +12,13 @@ const emptyData: AppData = { tickets: [], menu: { categories: [], items: [] }, o
 type Page = 'dashboard' | 'kids' | 'cafe' | 'kitchen' | 'menu' | 'pricing' | 'memberships' | 'shifts' | 'inventory' | 'reports' | 'audit' | 'team' | 'messages' | 'settings';
 type AuthState = 'loading' | 'signedout' | 'setup' | 'unassigned' | 'ready';
 
+// Browser-storage reads must never run while the module loads: the app route
+// is rendered without SSR in some passes, but any prerender pass has no
+// window/localStorage and would crash the worker before hydration.
+function safeStored(key: string): string | null {
+  try { return typeof window === 'undefined' ? null : window.localStorage.getItem(key); } catch { return null; }
+}
+
 const pages: Array<{ key: Page; label: string; roles: Role[]; icon: any }> = [
   { key: 'dashboard', label: 'dashboard', roles: ['management'], icon: LayoutDashboard },
   { key: 'kids', label: 'kids', roles: ['management','kids_cashier'], icon: Baby },
@@ -52,9 +59,9 @@ export function App() {
   const [localPassword, setLocalPassword] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
-  const [lang, setLang] = useState<Language>(() => localStorage.getItem('PLAYPAUSE_LANGUAGE') === 'en' ? 'en' : 'ar');
-  const [theme, setTheme] = useState<'claymorphism'|'newtheme'>(() => localStorage.getItem('PLAYPAUSE_THEME') === 'newtheme' ? 'newtheme' : 'claymorphism');
-  const [dark, setDark] = useState(() => localStorage.getItem('PLAYPAUSE_DARK') === 'true');
+  const [lang, setLang] = useState<Language>(() => safeStored('PLAYPAUSE_LANGUAGE') === 'en' ? 'en' : 'ar');
+  const [theme, setTheme] = useState<'claymorphism'|'newtheme'>(() => safeStored('PLAYPAUSE_THEME') === 'newtheme' ? 'newtheme' : 'claymorphism');
+  const [dark, setDark] = useState(() => safeStored('PLAYPAUSE_DARK') === 'true');
   const [page, setPage] = useState<Page>('dashboard');
   const [data, setData] = useState<AppData>(emptyData);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -129,7 +136,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.dataset.theme = theme; document.documentElement.classList.toggle('dark', dark);
-    localStorage.setItem('PLAYPAUSE_LANGUAGE', lang); localStorage.setItem('PLAYPAUSE_THEME', theme); localStorage.setItem('PLAYPAUSE_DARK', String(dark));
+    try { localStorage.setItem('PLAYPAUSE_LANGUAGE', lang); localStorage.setItem('PLAYPAUSE_THEME', theme); localStorage.setItem('PLAYPAUSE_DARK', String(dark)); } catch { /* storage may be unavailable */ }
   }, [lang, theme, dark]);
 
   useEffect(() => {
@@ -242,7 +249,7 @@ export function App() {
   };
   const logout = async () => {
     try { await signOutEverywhere(); } catch { /* local state is cleared regardless */ }
-    setMe(null); setData(emptyData); setAuth('signedout'); setAuthMode('signin'); setNetwork('offline'); sessionStorage.clear();
+    setMe(null); setData(emptyData); setAuth('signedout'); setAuthMode('signin'); setNetwork('offline'); try { sessionStorage.clear(); } catch { /* storage may be unavailable */ }
   };
 
   const pagesForRole = useMemo(() => me ? pages.filter((item) => item.roles.includes(me.role)) : [], [me]);
