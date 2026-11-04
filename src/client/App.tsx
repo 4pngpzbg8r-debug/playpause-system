@@ -309,15 +309,21 @@ export function App() {
   const syncAgo = (() => { if (!lastSynced) return lang === 'ar' ? 'لم تتم المزامنة بعد' : 'not synced yet'; const sec = Math.round((Date.now() - lastSynced) / 1000); const time = new Date(lastSynced).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); if (sec < 30) return lang === 'ar' ? `آخر تحديث الآن (${time})` : `updated just now (${time})`; const min = Math.round(sec / 60); return lang === 'ar' ? `آخر تحديث منذ ${Math.max(1, min)} د (${time})` : `updated ${Math.max(1, min)} min ago (${time})`; })();
   const networkKind = network === 'online' ? 'success' : network === 'offline' ? 'danger' : network === 'error' ? 'warning' : 'neutral';
   return <div className="app-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-    <aside className="sidebar">
-      <div className="brand-lockup"><img src="/assets/playpause-mark.png" alt=""/><div><strong>PLAYPAUSE</strong><small>{text('welcome')}</small></div></div>
-      <div className="sidebar-user"><div className="avatar">{(me.name || me.email || me.username || '?').slice(0,1).toLocaleUpperCase()}</div><div className="sidebar-user-text"><b>{me.name}</b><small>{text(me.role)}</small></div></div>
-      <nav className="main-nav" aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'}>{pagesForRole.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} onClick={() => setPage(key)} aria-current={page === key ? 'page' : undefined}><Icon size={18}/><span>{text(label)}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className={`sync-state sync-${networkKind}`}><span className={`sync-dot sync-dot-${network}`}/><span>{text(statusText[network])} · {syncAgo}</span></div><div className="sidebar-actions"><button aria-label={text('refresh')} title={text('refresh')} onClick={() => void runRefresh()}><RefreshCw size={16}/></button><button aria-label={text('logout')} title={text('logout')} onClick={() => void logout()}><LogOut size={16}/></button></div><small className="version-label">PLAYPAUSE • {me.role === 'management' ? 'MANAGEMENT' : 'POS'}</small></div>
-    </aside>
-    <main className="main-panel"><header className="topbar"><div className="topbar-title"><span className="topbar-kicker">PLAYPAUSE OPERATIONS</span><strong>{header ? text(header.label) : text('welcome')}</strong></div><div className="topbar-actions"><span className={`network-pill ${networkKind}`} title={lastSynced ? new Date(lastSynced).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB') : ''}><span className={`sync-dot sync-dot-${network}`}/>{text(statusText[network])}<span className="sync-time">· {syncAgo}</span></span><button className="icon-button" aria-label={lang === 'ar' ? 'تبديل السمة الداكنة' : 'Toggle dark mode'} onClick={() => setDark((x) => !x)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label={text('language')} onClick={() => setLang((x) => x === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'EN' : 'ع'}</button><div className="topbar-avatar">{(me.name || me.username || '?').slice(0,1).toLocaleUpperCase()}</div></div></header>
-      <div className="workspace-content">{content}</div>
-    </main>
+    <header className="sidebar">
+      <div className="topbar-main">
+        <div className="brand-lockup"><img src="/assets/playpause-mark.png" alt="PLAYPAUSE"/><div><strong>PLAYPAUSE OS</strong><small>{text('welcome')}</small></div></div>
+        <div className="onduty-line"><small>{lang === 'ar' ? 'الموظف المسؤول الحالي:' : 'Current staff on duty:'}</small><b>{me.name}</b><span>({me.username || me.email || '—'})</span><Badge-neutral/></div>
+        <div className="topbar-controls">
+          <span className={`network-pill ${networkKind}`} title={lastSynced ? new Date(lastSynced).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB') : ''}><span className={`sync-dot sync-dot-${network}`}/>{text(statusText[network])}<span className="sync-time">· {syncAgo}</span></span>
+          <button className="icon-button" aria-label={lang === 'ar' ? 'تبديل السمة الداكنة' : 'Toggle dark mode'} onClick={() => setDark((x) => !x)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button>
+          <button className="icon-button" aria-label={text('language')} onClick={() => setLang((x) => x === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'EN' : 'ع'}</button>
+          <button className="icon-button" aria-label={text('refresh')} title={text('refresh')} onClick={() => void runRefresh()}><RefreshCw size={16}/></button>
+          <button className="btn btn-danger exit-button" onClick={() => void logout()}><LogOut size={16}/>{lang === 'ar' ? 'خروج' : 'Exit'}</button>
+        </div>
+      </div>
+      <nav className="main-nav" aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'}>{pagesForRole.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} onClick={() => setPage(key)} aria-current={page === key ? 'page' : undefined}><Icon size={16}/><span>{text(label)}</span></button>)}</nav>
+    </header>
+    <main className="main-panel"><div className="workspace-content">{content}</div></main>
     <MessengerWidget {...props}/>
     <div className="notice-stack" aria-live="polite">{notices.map((notice) => <div key={notice.id} className={`notice notice-${notice.type}`}><Bell size={15}/><span>{notice.message}</span><button onClick={() => setNotices((items) => items.filter((x) => x.id !== notice.id))} aria-label={text('close')}>×</button></div>)}</div>
   </div>;
