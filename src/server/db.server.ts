@@ -36,7 +36,14 @@ function toPositional(query: string): string {
   return query.replace(/\?/g, () => `$${++index}`);
 }
 
-export const sql = connection();
+// Lazily-initialized connection. The published runtime injects env vars at
+// request time, so the URL must never be read while the module is loading —
+// a top-level `connection()` call crashes the worker before any request.
+export const sql = new Proxy({} as postgres.Sql, {
+  get(_, prop, receiver) {
+    return Reflect.get(connection(), prop, receiver);
+  },
+});
 
 export async function rows<T extends SqlRow = SqlRow>(query: string, values: unknown[] = []): Promise<T[]> {
   return (await connection().unsafe(toPositional(query), values as any[])) as unknown as T[];

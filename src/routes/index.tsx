@@ -7,6 +7,23 @@ import { App as PlayPauseApp } from "@/client/App";
 export const Route = createFileRoute("/")({
   ssr: false,
   component: Index,
+  head: () => ({
+    meta: [
+      { title: "PLAYPAUSE OS — Business Operating System" },
+      {
+        name: "description",
+        content:
+          "PLAYPAUSE operating system sign-in: tickets, café POS, memberships, inventory, shifts and reports for the kids area and parents café.",
+      },
+      { property: "og:title", content: "PLAYPAUSE OS — Business Operating System" },
+      {
+        property: "og:description",
+        content: "WHERE KIDS PLAY AND PARENTS PAUSE — one system for tickets, café POS, memberships, inventory and shifts.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
 });
 
 function Index() {

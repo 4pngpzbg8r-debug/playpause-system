@@ -12,6 +12,13 @@ const emptyData: AppData = { tickets: [], menu: { categories: [], items: [] }, o
 type Page = 'dashboard' | 'kids' | 'cafe' | 'kitchen' | 'menu' | 'pricing' | 'memberships' | 'shifts' | 'inventory' | 'reports' | 'audit' | 'team' | 'messages' | 'settings';
 type AuthState = 'loading' | 'signedout' | 'setup' | 'unassigned' | 'ready';
 
+// Browser-storage reads must never run while the module loads: the app route
+// is rendered without SSR in some passes, but any prerender pass has no
+// window/localStorage and would crash the worker before hydration.
+function safeStored(key: string): string | null {
+  try { return typeof window === 'undefined' ? null : window.localStorage.getItem(key); } catch { return null; }
+}
+
 const pages: Array<{ key: Page; label: string; roles: Role[]; icon: any }> = [
   { key: 'dashboard', label: 'dashboard', roles: ['management'], icon: LayoutDashboard },
   { key: 'kids', label: 'kids', roles: ['management','kids_cashier'], icon: Baby },
@@ -52,9 +59,9 @@ export function App() {
   const [localPassword, setLocalPassword] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
-  const [lang, setLang] = useState<Language>(() => localStorage.getItem('PLAYPAUSE_LANGUAGE') === 'en' ? 'en' : 'ar');
-  const [theme, setTheme] = useState<'claymorphism'|'newtheme'>(() => localStorage.getItem('PLAYPAUSE_THEME') === 'newtheme' ? 'newtheme' : 'claymorphism');
-  const [dark, setDark] = useState(() => localStorage.getItem('PLAYPAUSE_DARK') === 'true');
+  const [lang, setLang] = useState<Language>(() => safeStored('PLAYPAUSE_LANGUAGE') === 'en' ? 'en' : 'ar');
+  const [theme, setTheme] = useState<'claymorphism'|'newtheme'>(() => safeStored('PLAYPAUSE_THEME') === 'newtheme' ? 'newtheme' : 'claymorphism');
+  const [dark, setDark] = useState(() => safeStored('PLAYPAUSE_DARK') === 'true');
   const [page, setPage] = useState<Page>('dashboard');
   const [data, setData] = useState<AppData>(emptyData);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -129,7 +136,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.dataset.theme = theme; document.documentElement.classList.toggle('dark', dark);
-    localStorage.setItem('PLAYPAUSE_LANGUAGE', lang); localStorage.setItem('PLAYPAUSE_THEME', theme); localStorage.setItem('PLAYPAUSE_DARK', String(dark));
+    try { localStorage.setItem('PLAYPAUSE_LANGUAGE', lang); localStorage.setItem('PLAYPAUSE_THEME', theme); localStorage.setItem('PLAYPAUSE_DARK', String(dark)); } catch { /* storage may be unavailable */ }
   }, [lang, theme, dark]);
 
   useEffect(() => {
@@ -242,7 +249,7 @@ export function App() {
   };
   const logout = async () => {
     try { await signOutEverywhere(); } catch { /* local state is cleared regardless */ }
-    setMe(null); setData(emptyData); setAuth('signedout'); setAuthMode('signin'); setNetwork('offline'); sessionStorage.clear();
+    setMe(null); setData(emptyData); setAuth('signedout'); setAuthMode('signin'); setNetwork('offline'); try { sessionStorage.clear(); } catch { /* storage may be unavailable */ }
   };
 
   const pagesForRole = useMemo(() => me ? pages.filter((item) => item.roles.includes(me.role)) : [], [me]);
@@ -302,15 +309,21 @@ export function App() {
   const syncAgo = (() => { if (!lastSynced) return lang === 'ar' ? 'لم تتم المزامنة بعد' : 'not synced yet'; const sec = Math.round((Date.now() - lastSynced) / 1000); const time = new Date(lastSynced).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); if (sec < 30) return lang === 'ar' ? `آخر تحديث الآن (${time})` : `updated just now (${time})`; const min = Math.round(sec / 60); return lang === 'ar' ? `آخر تحديث منذ ${Math.max(1, min)} د (${time})` : `updated ${Math.max(1, min)} min ago (${time})`; })();
   const networkKind = network === 'online' ? 'success' : network === 'offline' ? 'danger' : network === 'error' ? 'warning' : 'neutral';
   return <div className="app-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-    <aside className="sidebar">
-      <div className="brand-lockup"><img src="/assets/playpause-mark.png" alt=""/><div><strong>PLAYPAUSE</strong><small>{text('welcome')}</small></div></div>
-      <div className="sidebar-user"><div className="avatar">{(me.name || me.email || me.username || '?').slice(0,1).toLocaleUpperCase()}</div><div className="sidebar-user-text"><b>{me.name}</b><small>{text(me.role)}</small></div></div>
-      <nav className="main-nav" aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'}>{pagesForRole.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} onClick={() => setPage(key)} aria-current={page === key ? 'page' : undefined}><Icon size={18}/><span>{text(label)}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className={`sync-state sync-${networkKind}`}><span className={`sync-dot sync-dot-${network}`}/><span>{text(statusText[network])} · {syncAgo}</span></div><div className="sidebar-actions"><button aria-label={text('refresh')} title={text('refresh')} onClick={() => void runRefresh()}><RefreshCw size={16}/></button><button aria-label={text('logout')} title={text('logout')} onClick={() => void logout()}><LogOut size={16}/></button></div><small className="version-label">PLAYPAUSE • {me.role === 'management' ? 'MANAGEMENT' : 'POS'}</small></div>
-    </aside>
-    <main className="main-panel"><header className="topbar"><div className="topbar-title"><span className="topbar-kicker">PLAYPAUSE OPERATIONS</span><strong>{header ? text(header.label) : text('welcome')}</strong></div><div className="topbar-actions"><span className={`network-pill ${networkKind}`} title={lastSynced ? new Date(lastSynced).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB') : ''}><span className={`sync-dot sync-dot-${network}`}/>{text(statusText[network])}<span className="sync-time">· {syncAgo}</span></span><button className="icon-button" aria-label={lang === 'ar' ? 'تبديل السمة الداكنة' : 'Toggle dark mode'} onClick={() => setDark((x) => !x)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label={text('language')} onClick={() => setLang((x) => x === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'EN' : 'ع'}</button><div className="topbar-avatar">{(me.name || me.username || '?').slice(0,1).toLocaleUpperCase()}</div></div></header>
-      <div className="workspace-content">{content}</div>
-    </main>
+    <header className="sidebar">
+      <div className="topbar-main">
+        <div className="brand-lockup"><img src="/assets/playpause-mark.png" alt="PLAYPAUSE"/><div><strong>PLAYPAUSE OS</strong><small>{text('welcome')}</small></div></div>
+        <div className="onduty-line"><small>{lang === 'ar' ? 'الموظف المسؤول الحالي:' : 'Current staff on duty:'}</small><b>{me.name}</b><span>({me.username || me.email || '—'})</span><Badge-neutral/></div>
+        <div className="topbar-controls">
+          <span className={`network-pill ${networkKind}`} title={lastSynced ? new Date(lastSynced).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB') : ''}><span className={`sync-dot sync-dot-${network}`}/>{text(statusText[network])}<span className="sync-time">· {syncAgo}</span></span>
+          <button className="icon-button" aria-label={lang === 'ar' ? 'تبديل السمة الداكنة' : 'Toggle dark mode'} onClick={() => setDark((x) => !x)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button>
+          <button className="icon-button" aria-label={text('language')} onClick={() => setLang((x) => x === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'EN' : 'ع'}</button>
+          <button className="icon-button" aria-label={text('refresh')} title={text('refresh')} onClick={() => void runRefresh()}><RefreshCw size={16}/></button>
+          <button className="btn btn-danger exit-button" onClick={() => void logout()}><LogOut size={16}/>{lang === 'ar' ? 'خروج' : 'Exit'}</button>
+        </div>
+      </div>
+      <nav className="main-nav" aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'}>{pagesForRole.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} onClick={() => setPage(key)} aria-current={page === key ? 'page' : undefined}><Icon size={16}/><span>{text(label)}</span></button>)}</nav>
+    </header>
+    <main className="main-panel"><div className="workspace-content">{content}</div></main>
     <MessengerWidget {...props}/>
     <div className="notice-stack" aria-live="polite">{notices.map((notice) => <div key={notice.id} className={`notice notice-${notice.type}`}><Bell size={15}/><span>{notice.message}</span><button onClick={() => setNotices((items) => items.filter((x) => x.id !== notice.id))} aria-label={text('close')}>×</button></div>)}</div>
   </div>;
