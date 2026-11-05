@@ -285,6 +285,7 @@ export function App() {
       <small className="subtle-note">{lang === 'ar' ? 'نسيت كلمة المرور؟ اطلب من المدير إعادة تعيينها من صفحة الفريق.' : 'Forgot your password? Ask a manager to reset it from the Team page.'}</small>
     </form>}
     <div className="auth-footer"><button className="text-button" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{text('language')}</button><span>•</span><span>PLAYPAUSE</span></div>
+    <small className="auth-version">Enhanced Edition • v1.0.0</small>
   </div></main>;
 
   const header = pagesForRole.find((x) => x.key === page) || pagesForRole[0];

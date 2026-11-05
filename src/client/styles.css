@@ -274,3 +274,18 @@ html[dir="rtl"] .messenger-message.mine { border-radius:15px 15px 15px 5px; }
 
 .sync-time { font-weight:600; opacity:.8; }
 @media (max-width: 700px) { .network-pill .sync-time { display:none; } }
+
+/* Top pill-bar shell: compact overrides for narrow screens. */
+@media (max-width:680px) {
+  .sidebar { display:flex;flex-direction:column;grid-template-columns:none;max-height:none;padding:8px 10px 0;gap:0; }
+  .topbar-main { min-height:46px;gap:8px; }
+  .onduty-line { display:none; }
+  .brand-lockup img { width:32px;height:32px; }
+  .brand-lockup small { display:none; }
+  .main-nav { gap:5px;padding-bottom:7px; }
+  .nav-item { min-height:35px;padding:6px 11px;font-size:.7rem;gap:6px; }
+  .exit-button { min-height:34px;padding-inline:10px; }
+  .icon-button { width:34px;height:34px; }
+  .network-pill { padding:6px 8px;font-size:.62rem; }
+  .sync-time { display:none; }
+}
