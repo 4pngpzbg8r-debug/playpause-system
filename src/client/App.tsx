@@ -285,6 +285,7 @@ export function App() {
       <small className="subtle-note">{lang === 'ar' ? 'نسيت كلمة المرور؟ اطلب من المدير إعادة تعيينها من صفحة الفريق.' : 'Forgot your password? Ask a manager to reset it from the Team page.'}</small>
     </form>}
     <div className="auth-footer"><button className="text-button" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{text('language')}</button><span>•</span><span>PLAYPAUSE</span></div>
+    <small className="auth-version">Enhanced Edition • v1.0.0</small>
   </div></main>;
 
   const header = pagesForRole.find((x) => x.key === page) || pagesForRole[0];
@@ -312,7 +313,7 @@ export function App() {
     <header className="sidebar">
       <div className="topbar-main">
         <div className="brand-lockup"><img src="/assets/playpause-mark.png" alt="PLAYPAUSE"/><div><strong>PLAYPAUSE OS</strong><small>{text('welcome')}</small></div></div>
-        <div className="onduty-line"><small>{lang === 'ar' ? 'الموظف المسؤول الحالي:' : 'Current staff on duty:'}</small><b>{me.name}</b><span>({me.username || me.email || '—'})</span><Badge-neutral/></div>
+        <div className="onduty-line"><small>{lang === 'ar' ? 'الموظف المسؤول الحالي:' : 'Current staff on duty:'}</small><b>{me.name}</b><span>({me.username || me.email || '—'})</span></div>
         <div className="topbar-controls">
           <span className={`network-pill ${networkKind}`} title={lastSynced ? new Date(lastSynced).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB') : ''}><span className={`sync-dot sync-dot-${network}`}/>{text(statusText[network])}<span className="sync-time">· {syncAgo}</span></span>
           <button className="icon-button" aria-label={lang === 'ar' ? 'تبديل السمة الداكنة' : 'Toggle dark mode'} onClick={() => setDark((x) => !x)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button>
