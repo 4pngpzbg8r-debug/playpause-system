@@ -7,6 +7,5 @@
 ## Open
 - [ ] Menu PDF import only handles UTF-8 text or PDF with pre-extracted `text`; PDF-only uploads return 422. Options: add a worker-compatible PDF text extractor, or document the txt/pre-extracted path with the user.
 - [ ] Production runtime role equivalence for the API connection (verified only for `sandbox_exec` in dev).
-- [ ] Publish + post-publish checks (secrets, redirects on the live domain).
-- [x] Username + password login (invites removed); sync status + last-updated indicator.
+- [x] Published-site 500 fixed: lazy DB connection (edge-safe env reads), SSR-safe browser storage, root/route head metadata; theme applied from the Assets reference set (top pill bar + horizontal nav shell, glass login card, dark-mode token fix). Publish + live checks pending confirmation after deploy.
 - [ ] Remaining UI pages to spot-check: pricing, memberships, inventory, reports, audit, settings.
