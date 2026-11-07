@@ -1297,6 +1297,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      pp_exec_sql: { Args: { query: string }; Returns: Json }
       pp_has_any_role: { Args: { roles: string[] }; Returns: boolean }
       pp_is_active_user: { Args: never; Returns: boolean }
     }
