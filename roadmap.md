@@ -26,7 +26,8 @@
 - [ ] Production runtime role equivalence for the API connection (verified only for `sandbox_exec` in dev).
 - [x] Published-site 500 fixed: lazy DB connection (edge-safe env reads), SSR-safe browser storage, root/route head metadata; theme applied from the Assets reference set (top pill bar + horizontal nav shell, glass login card, dark-mode token fix). Publish + live checks pending confirmation after deploy.
 - [ ] Remaining UI pages to spot-check: pricing, memberships, inventory, reports, audit, settings.
-- [ ] Publish the verified source changes to the Lovable-connected `main` branch and confirm the live deep-link behavior.
+- [x] Pushed source and migrations to the Lovable-connected `main` branch (commits `5807b1a` and `b65cbab`).
+- [ ] Complete live publication: the Lovable editor redirects to GitHub sign-in, which is not authenticated in the browser. The current Cloudflare account has no PLAYPAUSE Pages project or production Worker. The public site still returns 404 for deep links and the bundled wallpaper path, so the new build is not live.
 
 ## Latest validation
 - `npm test`: 9 files, 28 tests passed; the focused route-fallback tests cover unknown document paths and API/assets/non-GET exclusions.
@@ -35,4 +36,4 @@
 - Local browser verification confirmed the sign-in screen renders and IndexedDB outbox data survives a page reload. API workflow checks and authenticated replay are blocked by missing `SUPABASE_SERVICE_ROLE_KEY`.
 - Café settings, payment/refund export, and shift summaries were not live-tested because the database credential is unavailable. No migrations were applied; the local environment has no Supabase CLI or server credential.
 - Local production preview at `http://127.0.0.1:8082` renders the sign-in page and serves the bundled wallpaper (both HTTP 200). Its `/api/public/me` request returns HTTP 500 because `SUPABASE_SERVICE_ROLE_KEY` is not configured in the local preview environment.
-- Fresh Wrangler preview at `http://127.0.0.1:8083` renders the sign-in page; `/dashboard` and `/cafe/orders/123` return a 302 to `/`, the wallpaper returns 200, and `/api/public/me` remains unaffected by the app fallback (local API still returns 500 without the server key). The published homepage and unauthenticated `/api/public/me` both return HTTP 200.
+- Fresh Wrangler preview at `http://127.0.0.1:8083` renders the sign-in page; `/dashboard` and `/cafe/orders/123` return a 302 to `/`, the wallpaper returns 200, and `/api/public/me` remains unaffected by the app fallback (local API still returns 500 without the server key). The published homepage and unauthenticated `/api/public/me` return HTTP 200, but the live deep links and wallpaper still return 404 because publication has not completed.
