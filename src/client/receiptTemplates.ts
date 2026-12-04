@@ -97,8 +97,8 @@ export function cafeReceiptMarkup(snapshot: any, lang: ReceiptLanguage, paper: R
   const currency = String(receipt.currency || 'EGP');
   const items = Array.isArray(receipt.items) ? receipt.items : [];
   const payments = Array.isArray(receipt.payments) ? receipt.payments : [];
-  const serviceMinor = Number(receipt.serviceMinor || 0);
-  const taxMinor = Number(receipt.taxMinor || 0);
+  const serviceMinor = Number(receipt.serviceChargeMinor ?? receipt.serviceMinor ?? 0);
+  const taxMinor = Number(receipt.vatMinor ?? receipt.taxMinor ?? 0);
   const discountMinor = Number(receipt.discountMinor || 0);
   const title = lang === 'ar' ? 'فاتورة كافيه PLAYPAUSE' : 'PLAYPAUSE Café receipt';
   const paymentText = payments.length

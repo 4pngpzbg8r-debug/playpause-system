@@ -1,3 +1,5 @@
+import { enqueueOfflineOperation, isQueueableMutation } from "./offlineOutbox.js";
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -13,7 +15,7 @@ export function idempotencyKey() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
-const pendingPrefix = 'playpause.pending-idempotency.v1:';
+const pendingPrefix = 'playpause.pending-idempotency.v2:';
 const memoryPending = new Map<string, string>();
 const pendingTtl = 24 * 60 * 60 * 1000;
 
@@ -51,7 +53,7 @@ async function digestHex(bytes: Uint8Array): Promise<string> {
   return hash.toString(16).padStart(8, '0');
 }
 
-async function operationFingerprint(path: string, method: string, contentType: string, body: BodyInit | null | undefined) {
+async function operationFingerprint(actorId: string, path: string, method: string, contentType: string, body: BodyInit | null | undefined) {
   let bodySignature = '';
   if (typeof body === 'string') bodySignature = body;
   else if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) bodySignature = body.toString();
@@ -70,7 +72,7 @@ async function operationFingerprint(path: string, method: string, contentType: s
   } else if (body instanceof ArrayBuffer) bodySignature = `array:${await digestHex(new Uint8Array(body))}`;
   else if (ArrayBuffer.isView(body)) bodySignature = `view:${await digestHex(new Uint8Array(body.buffer, body.byteOffset, body.byteLength))}`;
   else if (body !== undefined && body !== null) bodySignature = String(body);
-  return `${pendingPrefix}${await digestHex(new TextEncoder().encode(`${method}\n${path}\n${contentType}\n${bodySignature}`))}`;
+  return `${pendingPrefix}${await digestHex(new TextEncoder().encode(`${actorId}\n${method}\n${path}\n${contentType}\n${bodySignature}`))}`;
 }
 
 function isRepeatableBody(body: BodyInit | null | undefined): boolean {
@@ -81,36 +83,75 @@ function isRepeatableBody(body: BodyInit | null | undefined): boolean {
     || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
 }
 
-export async function api<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+export interface ApiRequestOptions extends RequestInit {
+  expectedActorId?: string;
+  skipOfflineQueue?: boolean;
+}
+
+export async function api<T = any>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   if (!path.startsWith('/') || path.startsWith('//') || path.includes('://')) throw new Error('Only same-origin relative API paths are permitted.');
-  const headers = new Headers(options.headers || {});
-  if (options.body && !(typeof FormData !== 'undefined' && options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const { expectedActorId, skipOfflineQueue, ...requestOptions } = options;
+  const headers = new Headers(requestOptions.headers || {});
+  if (requestOptions.body && !(typeof FormData !== 'undefined' && requestOptions.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   // Attach the signed-in session token so the backend can verify the caller.
+  let actorId: string | null = null;
+  let identityError: unknown = null;
   try {
-    const { getAccessToken } = await import('./authBridge.js');
-    const token = await getAccessToken();
-    if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
-  } catch { /* Requests stay unauthenticated when no session bridge is available. */ }
+    const { getSessionIdentity } = await import('./authBridge.js');
+    const identity = await getSessionIdentity();
+    actorId = identity.userId;
+    if (identity.accessToken && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${identity.accessToken}`);
+  } catch (error) {
+    identityError = error;
+  }
+  if (expectedActorId && identityError) throw new ApiError(0, 'offline_actor_unavailable', 'Could not verify the account for queued operation replay.');
+  if (expectedActorId && actorId !== expectedActorId) throw new ApiError(0, 'offline_actor_mismatch', 'Queued operation belongs to a different signed-in account.');
 
-  const method = (options.method || 'GET').toUpperCase();
+  const method = (requestOptions.method || 'GET').toUpperCase();
   const suppliedKey = headers.get('Idempotency-Key');
   let storageKey: string | null = null;
   if (path.startsWith('/api/public/') && !['GET', 'HEAD', 'OPTIONS'].includes(method) && suppliedKey) {
-    storageKey = await operationFingerprint(path, method, headers.get('Content-Type') || '', options.body);
+    storageKey = await operationFingerprint(actorId || 'anonymous', path, method, headers.get('Content-Type') || '', requestOptions.body);
     const prior = readPending(storageKey);
     headers.set('Idempotency-Key', prior || suppliedKey);
     if (!prior) writePending(storageKey, suppliedKey);
   }
 
-  const request: RequestInit = { ...options, headers, credentials: 'same-origin', cache: 'no-store' };
+  const request: RequestInit = { ...requestOptions, headers, credentials: 'same-origin', cache: 'no-store' };
   let response: Response;
   try {
     response = await fetch(path, request);
   } catch (error) {
-    if (!storageKey || !isRepeatableBody(options.body) || !(error instanceof TypeError)) throw error;
+    if (!storageKey || !isRepeatableBody(requestOptions.body) || !(error instanceof TypeError)) throw error;
     // A network failure can arrive after the transaction committed; retry once with the same key.
-    response = await fetch(path, request);
+    try {
+      response = await fetch(path, request);
+    } catch (retryError) {
+      const idempotencyKey = headers.get('Idempotency-Key');
+      const contentType = headers.get('Content-Type') || '';
+      if (skipOfflineQueue) throw retryError;
+      const queueInput = {
+        actorId,
+        path,
+        method,
+        contentType,
+        body: requestOptions.body,
+        idempotencyKey,
+        fingerprint: storageKey,
+      };
+      if (!isQueueableMutation(queueInput)) {
+        if (storageKey) throw new ApiError(0, 'offline_not_queued', 'The server did not confirm this operation. It is not supported for offline queuing and was not saved.');
+        throw retryError;
+      }
+      try {
+        await enqueueOfflineOperation(queueInput);
+      } catch (queueError) {
+        const detail = queueError instanceof Error ? ` ${queueError.message}` : '';
+        throw new ApiError(0, 'offline_queue_unavailable', `The server did not confirm the operation, and it could not be stored for offline sync.${detail}`);
+      }
+      throw new ApiError(0, 'offline_queued', 'Queued on this device for sync. The server has not confirmed this operation yet.');
+    }
   }
 
   if (response.status === 204) {

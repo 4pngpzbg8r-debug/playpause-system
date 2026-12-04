@@ -7,7 +7,7 @@ export interface Notice { id: string; message: string; type: NoticeType }
 export interface AppData {
   bootstrap?: any; tickets: any[]; menu: { categories: any[]; items: any[] }; orders: any[];
   memberships: { enabled: boolean; plans: any[]; memberships: any[] }; customers: any[];
-  shifts: any[]; inventory: any[]; users: any[]; invites: any[]; messages: any[];
+  shifts: any[]; inventory: any[]; inventoryAlerts?: any[]; users: any[]; invites: any[]; messages: any[];
   report?: any; imports: any[]; audit: any[];
 }
 export interface RefreshOutcome { complete: boolean; failed: Array<keyof AppData> }

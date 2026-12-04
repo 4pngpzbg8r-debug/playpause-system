@@ -6,11 +6,13 @@ import type { ViewProps } from './types.js';
 
 type IngredientDraft = { inventoryItemId: string; amount: string; unit: string; wastePercent: string };
 type ItemDraft = { name: string; unit: string; quantity: string; reorderLevel: string; category: string; sku: string; supplier: string; description: string; cost: string; costCurrency: string; imageKey: string | null };
+type InventoryAlert = { id: string; itemId: string; itemName: string; unit: string; quantity: string; reorderLevel: string | null; openedAt: string; acknowledgedAt: string | null; acknowledgedBy: string | null; version: number };
 const emptyItem: ItemDraft = { name: '', unit: '', quantity: '0', reorderLevel: '', category: '', sku: '', supplier: '', description: '', cost: '', costCurrency: 'EGP', imageKey: null };
 const txt = (lang: string, en: string, ar: string) => lang === 'ar' ? ar : en;
 
 export function InventoryView({ data, lang, text, refresh, notify }: ViewProps) {
   const [items, setItems] = useState<any[]>(data.inventory || []);
+  const [alerts, setAlerts] = useState<InventoryAlert[]>(data.inventoryAlerts || []);
   const [recipes, setRecipes] = useState<any[]>([]);
   const [movements, setMovements] = useState<any[]>([]);
   const [stocktakes, setStocktakes] = useState<any[]>([]);
@@ -36,11 +38,12 @@ export function InventoryView({ data, lang, text, refresh, notify }: ViewProps) 
       const [stock, recipeResult, takeResult, movementResult] = await Promise.all([
         api<any>('/api/public/inventory'), api<any>('/api/public/inventory/recipes'), api<any>('/api/public/inventory/stocktakes'), api<any>('/api/public/inventory/movements?limit=100'),
       ]);
-      setItems(stock.items || []); setRecipes(recipeResult.recipes || []); setStocktakes(takeResult.stocktakes || []); setMovements(movementResult.movements || []); setLoadError('');
+      setItems(stock.items || []); setAlerts(stock.alerts || []); setRecipes(recipeResult.recipes || []); setStocktakes(takeResult.stocktakes || []); setMovements(movementResult.movements || []); setLoadError('');
     } catch (error: any) { setLoadError(error?.message || txt(lang, 'Could not load inventory data.', 'تعذر تحميل بيانات المخزون.')); }
   };
   useEffect(() => { void load(); }, []);
-  useEffect(() => { if (data.inventory?.length) setItems((current) => current.length ? current : data.inventory); }, [data.inventory]);
+  useEffect(() => { if (data.inventory) setItems(data.inventory); }, [data.inventory]);
+  useEffect(() => { setAlerts(data.inventoryAlerts || []); }, [data.inventoryAlerts]);
   const run = async (fn: () => Promise<any>, success: string) => {
     setBusy(true);
     try { const result = await fn(); notify(success, 'success'); await refresh(); await load(); return result; }
@@ -86,6 +89,10 @@ export function InventoryView({ data, lang, text, refresh, notify }: ViewProps) 
     return void run(() => api(`/api/public/inventory/${item.id}/movements`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify({ delta: input.delta, reason: input.reason, type: input.type, expectedVersion: item.version }) }), txt(lang, 'Stock movement saved.', 'تم حفظ حركة المخزون.'));
   };
   const updateAdjustment = (id: string, patch: any) => setAdjustments((current) => ({ ...current, [id]: { ...(current[id] || { delta: '', reason: '', type: 'adjustment' }), ...patch } }));
+  const acknowledgeAlert = (alert: InventoryAlert) => void run(
+    () => api(`/api/public/inventory/alerts/${alert.id}/acknowledge`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify({}) }),
+    txt(lang, 'Low-stock alert acknowledged.', 'تم تأكيد تنبيه انخفاض المخزون.'),
+  );
 
   const selectRecipeItem = (menuItemId: string) => {
     setSelectedMenuItem(menuItemId);
@@ -123,6 +130,8 @@ export function InventoryView({ data, lang, text, refresh, notify }: ViewProps) 
     <PageHeader title={text('inventory')} subtitle={txt(lang, 'Versioned ingredients, actual movements, saved recipes and reconciled counts.', 'مكونات بإصدارات وحركات فعلية ووصفات محفوظة وجرد قابل للتسوية.')} action={<div className="inline-actions"><Badge kind={lowStock ? 'warning' : 'success'}>{lowStock} {txt(lang, 'low stock', 'منخفض')}</Badge><Badge kind={outOfStock ? 'danger' : 'neutral'}>{outOfStock} {txt(lang, 'out of stock', 'نفد')}</Badge><a className="button button-quiet" href="/api/public/inventory/export.csv"><Download size={15}/>{txt(lang, 'Export CSV', 'تصدير CSV')}</a><Button kind="quiet" onClick={() => void load()}><RefreshCw size={15}/>{text('refresh')}</Button></div>}/>
     {loadError && <Alert kind="warning">{loadError}</Alert>}
     <div className="inventory-kpis"><Card><small>{txt(lang, 'Active stock items', 'مواد نشطة')}</small><strong>{activeItems.length}</strong></Card><Card><small>{txt(lang, 'Low stock', 'مخزون منخفض')}</small><strong>{lowStock}</strong></Card><Card><small>{txt(lang, 'Out of stock', 'نفد من المخزون')}</small><strong>{outOfStock}</strong></Card><Card><small>{txt(lang, 'Active menu recipes', 'وصفات فعالة')}</small><strong>{recipes.length}</strong></Card></div>
+
+    {alerts.length > 0 && <Card className="inventory-card"><SectionTitle><Boxes size={17}/>{txt(lang, 'Persistent low-stock alerts', 'تنبيهات المخزون المنخفض')}</SectionTitle><div className="inventory-list">{alerts.map((alert) => <article className="inventory-item" key={alert.id}><div className="inventory-info"><strong>{alert.itemName}</strong><small>{txt(lang, 'Current stock', 'المخزون الحالي')}: {alert.quantity} {alert.unit} · {txt(lang, 'Reorder at', 'حد إعادة الطلب')}: {alert.reorderLevel} {alert.unit}</small><small>{txt(lang, 'Opened', 'تاريخ التنبيه')}: {formatDate(alert.openedAt, lang)}</small><Badge kind={alert.acknowledgedAt ? 'success' : 'warning'}>{alert.acknowledgedAt ? txt(lang, 'Acknowledged', 'تم التأكيد') : txt(lang, 'Needs review', 'بحاجة للمراجعة')}</Badge></div>{!alert.acknowledgedAt && <div className="inventory-adjust"><Button disabled={busy} onClick={() => acknowledgeAlert(alert)}><ClipboardCheck size={15}/>{txt(lang, 'Acknowledge', 'تأكيد')}</Button></div>}</article>)}</div></Card>}
 
     <Card className="form-card"><SectionTitle><PackagePlus size={17}/>{txt(lang, 'Add stock item', 'إضافة مادة للمخزون')}</SectionTitle><form className="inventory-create extended-inventory-form" onSubmit={(event) => void createItem(event)}>
       <Field label={text('itemName')}><Input value={draft.name} onChange={(event) => setItemField('name', event.target.value)} maxLength={191} required/></Field>

@@ -8,6 +8,14 @@ export async function getAccessToken(): Promise<string | null> {
   return data.session?.access_token ?? null;
 }
 
+export async function getSessionIdentity() {
+  const { data } = await supabase.auth.getSession();
+  return {
+    accessToken: data.session?.access_token ?? null,
+    userId: data.session?.user?.id ?? null,
+  };
+}
+
 export async function authUserId(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
   return data.session?.user?.id ?? null;
