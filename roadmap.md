@@ -36,6 +36,7 @@
 - `npx tsc --noEmit`: passed.
 - `npm run build`: passed; production Cloudflare worker generated successfully.
 - Local production preview: homepage 200, exact login wallpaper 200 with 5,039,786-byte body, `/dashboard` 302 to `/`, and `/cafe/orders/123` 302 to `/`.
+- Live Lovable publication: homepage 200, `/api/public/me` 200, exact login wallpaper 200 with 5,039,786-byte body, and `/dashboard` 302 to `/`. Published live URL: https://playpause-system.lovable.app/
 - `npm test`: 9 files, 28 tests passed; the focused route-fallback tests cover unknown document paths and API/assets/non-GET exclusions.
 - `npm run build`: passed; the login wallpaper is bundled locally. Page modules are split into on-demand chunks; the core `index` chunk remains 596.14 KB minified (177.16 KB gzip), so Vite still reports the core-chunk-size warning.
 - `npx tsc --noEmit` passes; focused ESLint for `src/server.ts`, `src/server/appFallback.ts`, and `src/test/appFallback.test.ts` passes; `git diff --check` passes. Broader linting of pre-existing compact files still reports formatting/`any` findings.
