@@ -19,6 +19,7 @@
 - Lazy-loaded operational screens and the messenger widget with an accessible reduced-motion-aware loading state. The route entry chunk fell from 260.99 KB to 51.20 KB; page modules are fetched only when used.
 
 ## Open
+- [ ] Replace the login wallpaper with the latest user-uploaded PLAYPAUSE team image and verify desktop/mobile crop.
 - [ ] Browser-level IndexedDB persistence was verified across a page reload; live offline-to-online replay still needs an authenticated API and database to validate.
 - [ ] No parent/guardian portal routes or integration were found in the current source tree.
 - [ ] Apply and verify migrations 0005-0007 against the actual Supabase/PostgreSQL environment, including RLS/realtime, low-stock triggers, and café fee/order snapshots. The local environment lacks `SUPABASE_SERVICE_ROLE_KEY` and the Supabase CLI, so live database changes cannot be applied or validated here.
