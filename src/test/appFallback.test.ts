@@ -29,4 +29,12 @@ describe("app navigation fallback", () => {
       ),
     ).toBe(false);
   });
+
+  it("redirects direct browser and wildcard GET requests", () => {
+    expect(
+      shouldRedirectAppNavigation(
+        request("/dashboard", { headers: { accept: "*/*" } }),
+      ),
+    ).toBe(true);
+  });
 });

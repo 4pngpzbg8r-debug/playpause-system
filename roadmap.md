@@ -30,6 +30,12 @@
 - [x] Published the Lovable app after authenticating the project editor. Live homepage and API return 200; deep links redirect to the app root and the bundled wallpaper is served successfully.
 
 ## Latest validation
+- The previously mismatched bundled login wallpaper was replaced with the exact supplied `IMG_8900.PNG` reference asset; the repository copy now has the same SHA-256 as the source reference.
+- Final fallback hardening now redirects direct browser and wildcard GET requests for unknown app pages while preserving API, asset, file, and non-GET requests.
+- `npm test`: 9 test files, 29 tests passed.
+- `npx tsc --noEmit`: passed.
+- `npm run build`: passed; production Cloudflare worker generated successfully.
+- Local production preview: homepage 200, exact login wallpaper 200 with 5,039,786-byte body, `/dashboard` 302 to `/`, and `/cafe/orders/123` 302 to `/`.
 - `npm test`: 9 files, 28 tests passed; the focused route-fallback tests cover unknown document paths and API/assets/non-GET exclusions.
 - `npm run build`: passed; the login wallpaper is bundled locally. Page modules are split into on-demand chunks; the core `index` chunk remains 596.14 KB minified (177.16 KB gzip), so Vite still reports the core-chunk-size warning.
 - `npx tsc --noEmit` passes; focused ESLint for `src/server.ts`, `src/server/appFallback.ts`, and `src/test/appFallback.test.ts` passes; `git diff --check` passes. Broader linting of pre-existing compact files still reports formatting/`any` findings.

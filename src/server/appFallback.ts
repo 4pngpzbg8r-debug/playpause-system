@@ -13,5 +13,7 @@ export function shouldRedirectAppNavigation(request: Request): boolean {
     return false;
   }
 
-  return request.headers.get("accept")?.includes("text/html") ?? false;
+  const accept = request.headers.get("accept")?.toLowerCase() ?? "";
+  if (accept.includes("application/json") && !accept.includes("text/html")) return false;
+  return accept === "" || accept.includes("text/html") || accept.includes("*/*");
 }

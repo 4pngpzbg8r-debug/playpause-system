@@ -106,7 +106,16 @@ export function App() {
   const loadIdentity = useCallback(async () => {
     try {
       const result = await api<any>('/api/public/me');
-      if (result?.user) { setMe(result.user as User); setAuth('ready'); setPage(roleHome[result.user.role as Role]); }
+      if (result?.user) {
+        const role = result.user.role as Role;
+        const preferred = safeStored('PLAYPAUSE_PAGE') as Page | null;
+        const preferredAllowed = preferred
+          ? pages.find((item) => item.key === preferred)?.roles.includes(role)
+          : false;
+        setMe(result.user as User);
+        setAuth('ready');
+        setPage(preferredAllowed && preferred ? preferred : roleHome[role]);
+      }
       else if (result?.setupRequired) { setMe(null); setAuth('setup'); }
       else if (result?.accountNotAssigned) { setMe(null); setAuth('unassigned'); }
       else { setMe(null); setAuth('signedout'); }
@@ -160,6 +169,16 @@ export function App() {
     document.documentElement.dataset.theme = 'claymorphism'; document.documentElement.classList.toggle('dark', dark);
     try { localStorage.setItem('PLAYPAUSE_LANGUAGE', lang); localStorage.setItem('PLAYPAUSE_THEME', 'claymorphism'); localStorage.setItem('PLAYPAUSE_DARK', String(dark)); } catch { /* storage may be unavailable */ }
   }, [lang, dark]);
+
+  useEffect(() => {
+    if (auth !== 'ready' || !me) return;
+    const allowed = pages.some((item) => item.key === page && item.roles.includes(me.role));
+    if (!allowed) {
+      setPage(roleHome[me.role]);
+      return;
+    }
+    try { localStorage.setItem('PLAYPAUSE_PAGE', page); } catch { /* storage may be unavailable */ }
+  }, [auth, me, page]);
 
   useEffect(() => {
     void loadIdentity();
