@@ -488,7 +488,7 @@ kidsRouter.get('/api/kids/pricing', kidsUser, async (_req, res, next) => {
 kidsRouter.post('/api/kids/overtime/sweep', kidsUser, async (req, res, next) => {
   try {
     const actor = userOf(req); const now = new Date();
-    const result = await withTransaction(async (connection) => { await lockAppState(connection); return sweepOvertime(connection, actor.id, now); });
+    const result = await withTransaction(async (connection) => sweepOvertime(connection, actor.id, now));
     result.events.forEach(publishCommittedEvent);
     return res.json({ processed: result.updated, eventCount: result.events.length, checkedAt: now.toISOString() });
   } catch (error) { next(error); }
