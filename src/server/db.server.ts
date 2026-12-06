@@ -96,16 +96,16 @@ export async function execute(query: string, values: unknown[] = []): Promise<vo
 export async function withTransaction<T>(work: (tx: TxConnection) => Promise<T>): Promise<T> {
   if (!directUrl()) {
     const bound: TxConnection = {
-      rows: <R extends SqlRow = SqlRow>(q: string, v: unknown[] = []) => bridge<R>(q, v),
-      first: async <R extends SqlRow = SqlRow>(q: string, v: unknown[] = []): Promise<R | undefined> => (await bridge<R>(q, v))[0],
+      rows: <R extends SqlRow>(q: string, v: unknown[] = []) => bridge<R>(q, v),
+      first: async <R extends SqlRow>(q: string, v: unknown[] = []) => (await bridge<R>(q, v))[0],
       execute: async (q: string, v: unknown[] = []) => { await bridge(q, v); },
     };
     return work(bound);
   }
   return connection().begin(async (tx) => {
     const bound: TxConnection = {
-      rows: <R extends SqlRow = SqlRow>(query: string, values: unknown[] = []) => tx.unsafe(toPositional(query), values as any[]) as Promise<R[]>,
-      first: async <R extends SqlRow = SqlRow>(query: string, values: unknown[] = []): Promise<R | undefined> => ((await tx.unsafe(toPositional(query), values as any[])) as unknown as R[])[0],
+      rows: <R extends SqlRow>(query: string, values: unknown[] = []) => tx.unsafe(toPositional(query), values as any[]) as Promise<R[]>,
+      first: async <R extends SqlRow>(query: string, values: unknown[] = []) => ((await tx.unsafe(toPositional(query), values as any[])) as unknown as R[])[0],
       execute: async (query: string, values: unknown[] = []) => { await tx.unsafe(toPositional(query), values as any[]); },
     };
     return work(bound);

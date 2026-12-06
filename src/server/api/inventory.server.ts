@@ -90,21 +90,6 @@ function itemView(row: any) {
   };
 }
 
-function inventoryAlertView(row: any) {
-  return {
-    id: String(row.id),
-    itemId: String(row.item_id),
-    itemName: String(row.item_name),
-    unit: String(row.unit),
-    quantity: q(Number(row.current_quantity)),
-    reorderLevel: q(row.reorder_level == null ? null : Number(row.reorder_level)),
-    openedAt: row.opened_at,
-    acknowledgedAt: row.acknowledged_at ?? null,
-    acknowledgedBy: row.acknowledged_by == null ? null : String(row.acknowledged_by),
-    version: Number(row.version),
-  };
-}
-
 async function stocktakeView(connection: TxConnection, id: string) {
   const headers = await connection.rows('SELECT * FROM inventory_stocktakes WHERE id=?', [id]);
   const header = headers[0]; if (!header) return null;
@@ -136,61 +121,12 @@ register('GET', '/api/inventory', async (req, res, next) => {
       `SELECT r.id,r.menu_item_id,r.version,r.waste_percent,r.active,r.created_at,m.name AS menu_item_name
        FROM inventory_recipes r JOIN menu_items m ON m.id=r.menu_item_id WHERE r.active=TRUE ORDER BY m.name,r.version DESC LIMIT 500`,
     );
-    const alertRows = await db.rows(
-      `SELECT a.id,a.item_id,a.current_quantity,a.reorder_level,a.opened_at,a.acknowledged_at,a.acknowledged_by,a.version,i.name AS item_name,i.unit
-       FROM inventory_alerts a JOIN inventory_items i ON i.id=a.item_id
-       WHERE a.resolved_at IS NULL ORDER BY a.opened_at DESC,a.id LIMIT 500`,
-    );
     return res.json({
       items,
       stats: { totalItems: active.length, lowStock: active.filter((x) => x.belowReorder).length, outOfStock: active.filter((x) => Number(x.quantity) === 0).length },
-      alerts: (alertRows as any[]).map(inventoryAlertView),
       recentMovements: (recentRows as any[]).map((x) => ({ id: String(x.id), itemId: String(x.item_id), itemName: String(x.item_name), unit: String(x.unit), delta: fromMilli(Number(x.delta_milli)), before: fromMilli(Number(x.before_milli)), after: fromMilli(Number(x.after_milli)), reason: String(x.reason), type: String(x.movement_type), orderId: x.order_id ?? null, createdBy: String(x.created_by), createdAt: x.created_at })),
       recipeCount: (recipeRows as any[]).length,
     });
-  } catch (error) { next(error); }
-});
-
-register('POST', '/api/inventory/alerts/:id/acknowledge', async (req, res, next) => {
-  const id = typeof req.params.id === 'string' ? req.params.id : '';
-  if (!z.string().uuid().safeParse(id).success) return res.status(400).json({ error: 'invalid_inventory_alert_id' });
-  if (!parseKey(req, res)) return;
-  const actor = req.actor;
-  try {
-    const rows = await db.rows(
-      `WITH acknowledged AS (
-         UPDATE inventory_alerts
-         SET acknowledged_at=now(),acknowledged_by=?,version=version+1,updated_at=now()
-         WHERE id=? AND resolved_at IS NULL AND acknowledged_at IS NULL
-         RETURNING id,item_id,current_quantity,reorder_level,opened_at,acknowledged_at,acknowledged_by,version
-       ), touched_item AS (
-         UPDATE inventory_items
-         SET version=version+1,updated_at=now()
-         WHERE id=(SELECT item_id FROM acknowledged)
-         RETURNING id
-       ), logged AS (
-         INSERT INTO audit_log (actor_id,action,entity,entity_id,after_json)
-         SELECT ?,'inventory.alert_acknowledged','inventory_alert',id::text,
-           jsonb_build_object('itemId',item_id::text,'acknowledgedAt',acknowledged_at)
-         FROM acknowledged
-         RETURNING id
-       )
-       SELECT a.id,a.item_id,a.current_quantity,a.reorder_level,a.opened_at,a.acknowledged_at,a.acknowledged_by,a.version,i.name AS item_name,i.unit
-       FROM acknowledged a JOIN inventory_items i ON i.id=a.item_id`,
-      [actor.id, id, actor.id],
-    );
-    const row = (rows as any[])[0];
-    if (row) return res.json({ alert: inventoryAlertView(row) });
-
-    const existingRows = await db.rows(
-      `SELECT a.id,a.item_id,a.current_quantity,a.reorder_level,a.opened_at,a.acknowledged_at,a.acknowledged_by,a.resolved_at,a.version,i.name AS item_name,i.unit
-       FROM inventory_alerts a JOIN inventory_items i ON i.id=a.item_id WHERE a.id=?`,
-      [id],
-    );
-    const existing = (existingRows as any[])[0];
-    if (!existing) return res.status(404).json({ error: 'inventory_alert_not_found' });
-    if (existing.resolved_at) return res.status(409).json({ error: 'inventory_alert_resolved' });
-    return res.json({ alert: inventoryAlertView(existing) });
   } catch (error) { next(error); }
 });
 

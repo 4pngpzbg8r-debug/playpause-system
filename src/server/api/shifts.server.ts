@@ -464,7 +464,7 @@ export const routes: ApiRoute[] = [
       if (!allowedArea(actor.role, shift.area)) return json({ error: 'permission_denied' }, 403);
 
       const paymentRows = await first<Record<string, any>>(
-        "SELECT COALESCE(SUM(CASE WHEN method='cash' AND kind='payment' THEN amount_minor ELSE 0 END),0) AS paid, COALESCE(SUM(CASE WHEN method='cash' AND kind='refund' THEN amount_minor ELSE 0 END),0) AS refunded, COALESCE(SUM(CASE WHEN method='cash' THEN CASE WHEN kind='payment' THEN amount_minor ELSE -amount_minor END ELSE 0 END),0) AS net, COALESCE(SUM(CASE WHEN method='instapay' AND kind='payment' THEN amount_minor ELSE 0 END),0) AS instapay_paid, COALESCE(SUM(CASE WHEN method='instapay' AND kind='refund' THEN amount_minor ELSE 0 END),0) AS instapay_refunded, COALESCE(SUM(CASE WHEN method='instapay' THEN CASE WHEN kind='payment' THEN amount_minor ELSE -amount_minor END ELSE 0 END),0) AS instapay_net, COALESCE(SUM(CASE WHEN method='card' AND kind='payment' THEN amount_minor ELSE 0 END),0) AS card_paid, COALESCE(SUM(CASE WHEN method='card' AND kind='refund' THEN amount_minor ELSE 0 END),0) AS card_refunded, COALESCE(SUM(CASE WHEN method='other' AND kind='payment' THEN amount_minor ELSE 0 END),0) AS other_paid, COALESCE(SUM(CASE WHEN method='other' AND kind='refund' THEN amount_minor ELSE 0 END),0) AS other_refunded FROM payments WHERE shift_id=?",
+        "SELECT COALESCE(SUM(CASE WHEN method='cash' AND kind='payment' THEN amount_minor ELSE 0 END),0) AS paid, COALESCE(SUM(CASE WHEN method='cash' AND kind='refund' THEN amount_minor ELSE 0 END),0) AS refunded, COALESCE(SUM(CASE WHEN method='cash' THEN CASE WHEN kind='payment' THEN amount_minor ELSE -amount_minor END ELSE 0 END),0) AS net, COALESCE(SUM(CASE WHEN method='instapay' AND kind='payment' THEN amount_minor ELSE 0 END),0) AS instapay_paid, COALESCE(SUM(CASE WHEN method='instapay' AND kind='refund' THEN amount_minor ELSE 0 END),0) AS instapay_refunded, COALESCE(SUM(CASE WHEN method='instapay' THEN CASE WHEN kind='payment' THEN amount_minor ELSE -amount_minor END ELSE 0 END),0) AS instapay_net FROM payments WHERE shift_id=?",
         [shiftId],
       );
       const movementRows = await first<Record<string, any>>(
@@ -498,10 +498,6 @@ export const routes: ApiRoute[] = [
           Number(paymentRows?.refunded),
           Number(paymentRows?.instapay_paid),
           Number(paymentRows?.instapay_refunded),
-          Number(paymentRows?.card_paid),
-          Number(paymentRows?.card_refunded),
-          Number(paymentRows?.other_paid),
-          Number(paymentRows?.other_refunded),
           Number(movementRows?.cash_in),
           Number(movementRows?.cash_out),
         ].every(Number.isSafeInteger) ||
@@ -529,10 +525,6 @@ export const routes: ApiRoute[] = [
           cashRefundsMinor: Number(paymentRows?.refunded),
           instapayPaymentsMinor: Number(paymentRows?.instapay_paid),
           instapayRefundsMinor: Number(paymentRows?.instapay_refunded),
-          cardPaymentsMinor: Number(paymentRows?.card_paid),
-          cardRefundsMinor: Number(paymentRows?.card_refunded),
-          otherPaymentsMinor: Number(paymentRows?.other_paid),
-          otherRefundsMinor: Number(paymentRows?.other_refunded),
           cashInMinor: Number(movementRows?.cash_in),
           cashOutMinor: Number(movementRows?.cash_out),
         },

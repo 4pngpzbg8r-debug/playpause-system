@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { lovable } from '@/integrations/lovable';
 import { Bell, Coffee, LayoutDashboard, LogOut, Moon, Settings, ShieldCheck, Sun, Users, Utensils, WalletCards, Baby, Boxes, BadgePercent, UserRound, RefreshCw, Link2, ClipboardList, ScrollText, Mail, KeyRound, UserPlus } from 'lucide-react';
@@ -6,28 +6,10 @@ import { signInWithUsername, setupOwnerAccount, signOutEverywhere } from './auth
 import { api, ApiError, formatMoney, idempotencyKey } from './api.js';
 import { t as translate, type Language } from './i18n.js';
 import type { AppData, Notice, NoticeType, NetworkState, Role, User } from './types.js';
-import { initialDarkMode } from './theme.js';
-import { operationalRealtimeBindings } from './realtime.js';
-import { listOfflineOperations, removeOfflineOperation, type OfflineOperation } from './offlineOutbox.js';
-import { replayOfflineOutbox } from './offlineSync.js';
 import { Alert, Button, Input } from './components.js';
+import { DashboardView, AuditView, KidsView, CafeView, MenuView, PricingView, MembershipsView, ShiftsView, InventoryView, ReportsView, TeamView, MessagesView, SettingsView, MessengerWidget } from './views.js';
 
-const DashboardView = lazy(() => import('./DashboardView.js').then((module) => ({ default: module.DashboardView })));
-const AuditView = lazy(() => import('./AuditView.js').then((module) => ({ default: module.AuditView })));
-const KidsView = lazy(() => import('./KidsView.js').then((module) => ({ default: module.KidsView })));
-const CafeView = lazy(() => import('./CafeView.js').then((module) => ({ default: module.CafeView })));
-const MenuView = lazy(() => import('./MenuView.js').then((module) => ({ default: module.MenuView })));
-const PricingView = lazy(() => import('./PricingView.js').then((module) => ({ default: module.PricingView })));
-const MembershipsView = lazy(() => import('./MembershipsView.js').then((module) => ({ default: module.MembershipsView })));
-const ShiftsView = lazy(() => import('./OperationalViews.js').then((module) => ({ default: module.ShiftsView })));
-const InventoryView = lazy(() => import('./InventoryView.js').then((module) => ({ default: module.InventoryView })));
-const ReportsView = lazy(() => import('./OperationalViews.js').then((module) => ({ default: module.ReportsView })));
-const TeamView = lazy(() => import('./OperationalViews.js').then((module) => ({ default: module.TeamView })));
-const MessagesView = lazy(() => import('./OperationalViews.js').then((module) => ({ default: module.MessagesView })));
-const SettingsView = lazy(() => import('./OperationalViews.js').then((module) => ({ default: module.SettingsView })));
-const MessengerWidget = lazy(() => import('./MessengerWidget.js').then((module) => ({ default: module.MessengerWidget })));
-
-const emptyData: AppData = { tickets: [], menu: { categories: [], items: [] }, orders: [], memberships: { enabled: false, plans: [], memberships: [] }, customers: [], shifts: [], inventory: [], inventoryAlerts: [], users: [], invites: [], messages: [], imports: [], audit: [] };
+const emptyData: AppData = { tickets: [], menu: { categories: [], items: [] }, orders: [], memberships: { enabled: false, plans: [], memberships: [] }, customers: [], shifts: [], inventory: [], users: [], invites: [], messages: [], imports: [], audit: [] };
 type Page = 'dashboard' | 'kids' | 'cafe' | 'kitchen' | 'menu' | 'pricing' | 'memberships' | 'shifts' | 'inventory' | 'reports' | 'audit' | 'team' | 'messages' | 'settings';
 type AuthState = 'loading' | 'signedout' | 'setup' | 'unassigned' | 'ready';
 
@@ -79,13 +61,12 @@ export function App() {
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [lang, setLang] = useState<Language>(() => safeStored('PLAYPAUSE_LANGUAGE') === 'en' ? 'en' : 'ar');
-  const [dark, setDark] = useState(() => initialDarkMode(safeStored('PLAYPAUSE_DARK'), safeStored('PLAYPAUSE_THEME')));
+  const [theme, setTheme] = useState<'claymorphism'|'newtheme'>(() => safeStored('PLAYPAUSE_THEME') === 'newtheme' ? 'newtheme' : 'claymorphism');
+  const [dark, setDark] = useState(() => safeStored('PLAYPAUSE_DARK') === 'true');
   const [page, setPage] = useState<Page>('dashboard');
   const [data, setData] = useState<AppData>(emptyData);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [network, setNetwork] = useState<NetworkState>('connecting');
-  const [offlineOperations, setOfflineOperations] = useState<OfflineOperation[]>([]);
-  const [offlineSyncBusy, setOfflineSyncBusy] = useState(false);
   const [lastSynced, setLastSynced] = useState<number | null>(null);
   const [, setClock] = useState(0);
   useEffect(() => { const t = window.setInterval(() => setClock((x) => x + 1), 15_000); return () => window.clearInterval(t); }, []);
@@ -94,7 +75,6 @@ export function App() {
   const channelRef = useRef<any>(null);
   const reloadTimer = useRef<number | null>(null);
   const seenEvents = useRef(new Set<string>());
-  const offlineSyncRef = useRef<() => void>(() => {});
   const text = useCallback((key: string) => translate(lang, key), [lang]);
 
   const notify = useCallback((message: string, type: NoticeType = 'info') => {
@@ -106,16 +86,7 @@ export function App() {
   const loadIdentity = useCallback(async () => {
     try {
       const result = await api<any>('/api/public/me');
-      if (result?.user) {
-        const role = result.user.role as Role;
-        const preferred = safeStored('PLAYPAUSE_PAGE') as Page | null;
-        const preferredAllowed = preferred
-          ? pages.find((item) => item.key === preferred)?.roles.includes(role)
-          : false;
-        setMe(result.user as User);
-        setAuth('ready');
-        setPage(preferredAllowed && preferred ? preferred : roleHome[role]);
-      }
+      if (result?.user) { setMe(result.user as User); setAuth('ready'); setPage(roleHome[result.user.role as Role]); }
       else if (result?.setupRequired) { setMe(null); setAuth('setup'); }
       else if (result?.accountNotAssigned) { setMe(null); setAuth('unassigned'); }
       else { setMe(null); setAuth('signedout'); }
@@ -149,7 +120,7 @@ export function App() {
       else if (key === 'memberships') next.memberships = value;
       else if (key === 'customers') next.customers = value.customers || [];
       else if (key === 'shifts') next.shifts = value.shifts || [];
-      else if (key === 'inventory') { next.inventory = value.items || []; next.inventoryAlerts = value.alerts || []; }
+      else if (key === 'inventory') next.inventory = value.items || [];
       else if (key === 'users') next.users = value.users || [];
       else if (key === 'invites') next.invites = value.invites || [];
       else if (key === 'report') next.report = value;
@@ -166,19 +137,9 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    document.documentElement.dataset.theme = 'claymorphism'; document.documentElement.classList.toggle('dark', dark);
-    try { localStorage.setItem('PLAYPAUSE_LANGUAGE', lang); localStorage.setItem('PLAYPAUSE_THEME', 'claymorphism'); localStorage.setItem('PLAYPAUSE_DARK', String(dark)); } catch { /* storage may be unavailable */ }
-  }, [lang, dark]);
-
-  useEffect(() => {
-    if (auth !== 'ready' || !me) return;
-    const allowed = pages.some((item) => item.key === page && item.roles.includes(me.role));
-    if (!allowed) {
-      setPage(roleHome[me.role]);
-      return;
-    }
-    try { localStorage.setItem('PLAYPAUSE_PAGE', page); } catch { /* storage may be unavailable */ }
-  }, [auth, me, page]);
+    document.documentElement.dataset.theme = theme; document.documentElement.classList.toggle('dark', dark);
+    try { localStorage.setItem('PLAYPAUSE_LANGUAGE', lang); localStorage.setItem('PLAYPAUSE_THEME', theme); localStorage.setItem('PLAYPAUSE_DARK', String(dark)); } catch { /* storage may be unavailable */ }
+  }, [lang, theme, dark]);
 
   useEffect(() => {
     void loadIdentity();
@@ -199,15 +160,27 @@ export function App() {
   // and raises the same notices the desktop build produced.
   useEffect(() => {
     if (auth !== 'ready' || !me) return;
-    const channel = supabase.channel(`playpause-ops-${me.id}`);
-    for (const { table, kind } of operationalRealtimeBindings) {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload: any) => void handleBusinessEvent(kind, payload));
-    }
-    channel.subscribe((status: string) => {
-      if (status === 'SUBSCRIBED') { channelRef.current = channel; setNetwork('online'); }
-      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setNetwork('error');
-      else if (status === 'CLOSED') setNetwork('offline');
-    });
+    const channel = supabase
+      .channel(`playpause-ops-${me.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'kids_tickets' }, () => void handleBusinessEvent('ticket'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ticket_overtime_charges' }, () => void handleBusinessEvent('overtime'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cafe_orders' }, () => void handleBusinessEvent('order'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cafe_order_items' }, () => void handleBusinessEvent('order'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cafe_tables' }, () => void handleBusinessEvent('table'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'shifts' }, () => void handleBusinessEvent('shift'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_movements' }, () => void handleBusinessEvent('cash'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'team_messages' }, (payload: any) => void handleBusinessEvent('message', payload))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_items' }, () => void handleBusinessEvent('menu'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_categories' }, () => void handleBusinessEvent('menu'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory_movements' }, () => void handleBusinessEvent('inventory'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'memberships' }, () => void handleBusinessEvent('membership'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customers' }, () => void handleBusinessEvent('customer'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_users' }, () => void handleBusinessEvent('team'))
+      .subscribe((status: string) => {
+        if (status === 'SUBSCRIBED') { channelRef.current = channel; setNetwork('online'); }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setNetwork('error');
+        else if (status === 'CLOSED') setNetwork('offline');
+      });
 
     function handleBusinessEvent(kind: string, payload?: any) {
       const meId = me!.id;
@@ -233,8 +206,6 @@ export function App() {
           notify(lang === 'ar' ? 'انتهى الوقت المحجوز؛ مهلة السماح المجانية بدأت.' : 'Booked time ended; the free grace period has started.', 'warning');
           playExpirationAlert();
         }
-      } else if (kind === 'identity') {
-        void loadIdentity();
       } else {
         notify(lang === 'ar' ? 'تحديث محفوظ: ' + kind : `Saved update: ${kind}`, 'info');
       }
@@ -242,67 +213,9 @@ export function App() {
     }
 
     return () => { void supabase.removeChannel(channel); channelRef.current = null; if (reloadTimer.current !== null) window.clearTimeout(reloadTimer.current); };
-  }, [auth, me, lang, loadIdentity, notify, refresh]);
+  }, [auth, me, lang, notify, refresh]);
 
   useEffect(() => { if (auth === 'ready') void refresh(); }, [auth, refresh]);
-
-  useEffect(() => {
-    if (auth !== 'ready' || !me) {
-      setOfflineOperations([]);
-      return;
-    }
-
-    let stopped = false;
-    let running = false;
-    const loadQueue = async () => {
-      try {
-        const operations = await listOfflineOperations(me.id);
-        if (!stopped) setOfflineOperations(operations);
-      } catch (error) {
-        if (!stopped) notify(error instanceof Error ? error.message : 'Could not read the offline queue.', 'warning');
-      }
-    };
-    const syncQueue = async (retryBlocked = false) => {
-      if (running) return;
-      running = true;
-      setOfflineSyncBusy(true);
-      try {
-        const result = await replayOfflineOutbox(me.id, retryBlocked);
-        await loadQueue();
-        if (result.synced > 0) {
-          await refresh();
-          if (!stopped) notify(
-            lang === 'ar' ? `تمت مزامنة ${result.synced} عملية محفوظة.` : `Synced ${result.synced} queued operation${result.synced === 1 ? '' : 's'}.`,
-            'success',
-          );
-        }
-        if (retryBlocked && result.errors.length > 0 && !stopped) {
-          notify(
-            lang === 'ar' ? `تعذرت مزامنة عملية محفوظة: ${result.errors[0]}` : `A queued operation needs attention: ${result.errors[0]}`,
-            'warning',
-          );
-        }
-      } catch (error) {
-        if (!stopped) notify(error instanceof Error ? error.message : 'Could not sync offline operations.', 'warning');
-      } finally {
-        running = false;
-        if (!stopped) setOfflineSyncBusy(false);
-      }
-    };
-    const onOnline = () => { void syncQueue(); };
-    const onOutboxChanged = () => { void loadQueue(); };
-    offlineSyncRef.current = () => { void syncQueue(true); };
-    window.addEventListener('online', onOnline);
-    window.addEventListener('playpause:outbox-changed', onOutboxChanged);
-    void loadQueue();
-    if (navigator.onLine) void syncQueue();
-    return () => {
-      stopped = true;
-      offlineSyncRef.current = () => {};
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('playpause:outbox-changed', onOutboxChanged);
-    };
-  }, [auth, me?.id, refresh, notify, lang]);
 
   useEffect(() => {
     if (auth !== 'ready' || !me || !['management', 'kids_cashier'].includes(me.role)) return;
@@ -422,16 +335,10 @@ export function App() {
     case 'audit': content = <AuditView {...props}/>; break;
     case 'team': content = <TeamView {...props}/>; break;
     case 'messages': content = <MessagesView {...props}/>; break;
-    default: content = <SettingsView {...props} dark={dark} setDark={setDark} setLang={setLang}/>;
+    default: content = <SettingsView {...props} theme={theme} dark={dark} setTheme={setTheme} setDark={setDark} setLang={setLang}/>;
   }
   const syncAgo = (() => { if (!lastSynced) return lang === 'ar' ? 'لم تتم المزامنة بعد' : 'not synced yet'; const sec = Math.round((Date.now() - lastSynced) / 1000); const time = new Date(lastSynced).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); if (sec < 30) return lang === 'ar' ? `آخر تحديث الآن (${time})` : `updated just now (${time})`; const min = Math.round(sec / 60); return lang === 'ar' ? `آخر تحديث منذ ${Math.max(1, min)} د (${time})` : `updated ${Math.max(1, min)} min ago (${time})`; })();
   const networkKind = network === 'online' ? 'success' : network === 'offline' ? 'danger' : network === 'error' ? 'warning' : 'neutral';
-  const discardOfflineOperation = async (operation: OfflineOperation) => {
-    const message = lang === 'ar' ? 'حذف هذه العملية غير المتزامنة نهائياً؟' : 'Permanently discard this unsynced operation?';
-    if (!window.confirm(message)) return;
-    try { await removeOfflineOperation(operation.id); }
-    catch (error) { notify(error instanceof Error ? error.message : 'Could not remove the queued operation.', 'error'); }
-  };
   return <div className="app-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
     <header className="sidebar">
       <div className="topbar-main">
@@ -447,32 +354,8 @@ export function App() {
       </div>
       <nav className="main-nav" aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'}>{pagesForRole.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} onClick={() => setPage(key)} aria-current={page === key ? 'page' : undefined}><Icon size={16}/><span>{text(label)}</span></button>)}</nav>
     </header>
-    <main className="main-panel">
-      {offlineOperations.length > 0 && <section className="offline-outbox-banner" aria-live="polite">
-        <div className="offline-outbox-heading">
-          <div>
-            <strong>{lang === 'ar' ? `${offlineOperations.length} عملية غير متزامنة` : `${offlineOperations.length} unsynced operation${offlineOperations.length === 1 ? '' : 's'}`}</strong>
-            <small>{lang === 'ar' ? 'هذه العمليات محفوظة على هذا الجهاز ولم يؤكد الخادم حفظها بعد.' : 'Saved on this device only; the server has not confirmed these changes yet.'}</small>
-          </div>
-          <Button kind="quiet" loading={offlineSyncBusy} disabled={network === 'offline'} onClick={() => offlineSyncRef.current()}>
-            {lang === 'ar' ? 'مزامنة الآن' : 'Sync now'}
-          </Button>
-        </div>
-        {offlineOperations.map((operation) => <div className="offline-outbox-item" key={operation.id}>
-          <span>{operation.path.split('/').filter(Boolean).slice(-2).join(' / ')}</span>
-          <small>{operation.status === 'blocked'
-            ? (operation.lastError || (lang === 'ar' ? 'تحتاج إلى مراجعة' : 'Needs attention'))
-            : (lang === 'ar' ? 'بانتظار الاتصال' : 'Waiting for connection')}</small>
-          {operation.status === 'blocked' && <button className="text-button" onClick={() => void discardOfflineOperation(operation)}>{lang === 'ar' ? 'حذف' : 'Discard'}</button>}
-        </div>)}
-      </section>}
-      <div className="workspace-content">
-        <Suspense fallback={<div className="page-loading" role="status"><span className="page-loading-spinner" aria-hidden="true"/>Loading…</div>}>
-          {content}
-        </Suspense>
-      </div>
-    </main>
-    <Suspense fallback={null}><MessengerWidget {...props}/></Suspense>
+    <main className="main-panel"><div className="workspace-content">{content}</div></main>
+    <MessengerWidget {...props}/>
     <div className="notice-stack" aria-live="polite">{notices.map((notice) => <div key={notice.id} className={`notice notice-${notice.type}`}><Bell size={15}/><span>{notice.message}</span><button onClick={() => setNotices((items) => items.filter((x) => x.id !== notice.id))} aria-label={text('close')}>×</button></div>)}</div>
   </div>;
 }

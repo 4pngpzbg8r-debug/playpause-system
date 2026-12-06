@@ -36,27 +36,6 @@
       "when": 1794014907988,
       "tag": "0004_pp_exec_sql_server_bridge",
       "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1796390763247,
-      "tag": "0005_playpause_realtime_access",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1796391272384,
-      "tag": "0006_inventory_low_stock_alerts",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1796393094708,
-      "tag": "0007_cafe_financial_snapshots",
-      "breakpoints": true
     }
   ]
 }
