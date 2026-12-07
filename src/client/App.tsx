@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LovableMark } from '@lovable.dev/cloud-auth-js/react';
 import { supabase } from '@/integrations/supabase/client';
 import { lovable } from '@/integrations/lovable';
 import { Bell, Coffee, LayoutDashboard, LogOut, Moon, Settings, ShieldCheck, Sun, Users, Utensils, WalletCards, Baby, Boxes, BadgePercent, UserRound, RefreshCw, Link2, ClipboardList, ScrollText, Mail, KeyRound, UserPlus } from 'lucide-react';
@@ -261,6 +262,21 @@ export function App() {
       setBusy(false);
     }
   };
+  const signInWithLovable = async () => {
+    setBusy(true);
+    setAuthError(null);
+    try {
+      const result = await lovable.auth.signInWithOAuth('lovable', { redirect_uri: window.location.origin });
+      if (result.error) throw result.error;
+      if (result.redirected) return;
+      notify(lang === 'ar' ? 'تم تسجيل الدخول بأمان.' : 'Signed in securely.', 'success');
+      await loadIdentity();
+    } catch (error: unknown) {
+      setAuthError(error instanceof Error ? error.message : text('error'));
+    } finally {
+      setBusy(false);
+    }
+  };
   const signUp = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true);
     try {
@@ -307,9 +323,9 @@ export function App() {
       <Button type="submit" loading={busy}>{text('signIn')}</Button>
       <small className="subtle-note">{lang === 'ar' ? 'نسيت كلمة المرور؟ اطلب من المدير إعادة تعيينها من صفحة الفريق.' : 'Forgot your password? Ask a manager to reset it from the Team page.'}</small>
     </form>}
-    {auth === 'signedout' && <div className="google-auth-option">
+    {auth === 'signedout' && <div className="social-auth-options">
       <div className="auth-divider"><span>{lang === 'ar' ? 'أو' : 'or'}</span></div>
-      <Button kind="secondary" className="google-sign-in" loading={busy} onClick={() => void signInWithGoogle()}>
+      <Button kind="secondary" className="social-sign-in" loading={busy} onClick={() => void signInWithGoogle()}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
           <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
           <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
@@ -317,6 +333,10 @@ export function App() {
           <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
         </svg>
         {lang === 'ar' ? 'تسجيل الدخول باستخدام Google' : 'Sign in with Google'}
+      </Button>
+      <Button kind="secondary" className="social-sign-in" loading={busy} onClick={() => void signInWithLovable()}>
+        <LovableMark className="social-provider-mark" />
+        {lang === 'ar' ? 'تسجيل الدخول باستخدام Lovable' : 'Sign in with Lovable'}
       </Button>
       {authError && <Alert kind="error">{authError}</Alert>}
     </div>}
