@@ -11,7 +11,6 @@
 import postgres from 'postgres';
 
 declare global {
-  // eslint-disable-next-line no-var
   var __playpauseSql: postgres.Sql | undefined;
 }
 
@@ -54,7 +53,7 @@ function literal(value: unknown): string {
   if (value instanceof Date) text = value.toISOString();
   else if (typeof value === 'object') text = JSON.stringify(value);
   else text = String(value);
-  return `'${text.replace(/\u0000/g, '').replace(/'/g, "''")}'`;
+  return `'${text.replaceAll('\u0000', '').replace(/'/g, "''")}'`;
 }
 
 function inline(query: string, values: unknown[]): string {
@@ -97,7 +96,7 @@ export async function withTransaction<T>(work: (tx: TxConnection) => Promise<T>)
   if (!directUrl()) {
     const bound: TxConnection = {
       rows: <R extends SqlRow>(q: string, v: unknown[] = []) => bridge<R>(q, v),
-      first: async <R extends SqlRow>(q: string, v: unknown[] = []) => (await bridge<R>(q, v))[0],
+      first: async <R extends SqlRow = SqlRow>(q: string, v: unknown[] = []): Promise<R | undefined> => (await bridge<R>(q, v))[0],
       execute: async (q: string, v: unknown[] = []) => { await bridge(q, v); },
     };
     return work(bound);
@@ -105,7 +104,7 @@ export async function withTransaction<T>(work: (tx: TxConnection) => Promise<T>)
   return connection().begin(async (tx) => {
     const bound: TxConnection = {
       rows: <R extends SqlRow>(query: string, values: unknown[] = []) => tx.unsafe(toPositional(query), values as any[]) as Promise<R[]>,
-      first: async <R extends SqlRow>(query: string, values: unknown[] = []) => ((await tx.unsafe(toPositional(query), values as any[])) as unknown as R[])[0],
+      first: async <R extends SqlRow = SqlRow>(query: string, values: unknown[] = []): Promise<R | undefined> => ((await tx.unsafe(toPositional(query), values as any[])) as unknown as R[])[0],
       execute: async (query: string, values: unknown[] = []) => { await tx.unsafe(toPositional(query), values as any[]); },
     };
     return work(bound);

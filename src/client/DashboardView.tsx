@@ -1,11 +1,25 @@
-import { ArrowDownLeft, ArrowUpRight, Baby, Coffee, FileBarChart2, Menu, RefreshCw, Users, WalletCards } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Baby, Boxes, Coffee, FileBarChart2, Menu, MessageCircle, RefreshCw, Settings, ShieldCheck, Users, WalletCards } from 'lucide-react';
 import { formatMoney } from './api.js';
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTitle, formatDate } from './components.js';
 import { aggregatePaymentsByCurrency, businessTypeTranslationKey } from './reporting.js';
 import type { ViewProps } from './types.js';
 
-type Target = 'kids'|'cafe'|'kitchen'|'pricing'|'memberships'|'shifts'|'inventory'|'reports'|'team'|'messages'|'menu';
-const quick: Array<{key:string;page:Target;icon:any}> = [{key:'kids',page:'kids',icon:Baby},{key:'cafe',page:'cafe',icon:Coffee},{key:'kitchen',page:'kitchen',icon:Menu},{key:'pricing',page:'pricing',icon:WalletCards},{key:'memberships',page:'memberships',icon:Users},{key:'reports',page:'reports',icon:FileBarChart2}];
+type Target = 'kids'|'cafe'|'kitchen'|'pricing'|'memberships'|'shifts'|'inventory'|'reports'|'audit'|'team'|'messages'|'menu'|'settings';
+const quick: Array<{key:string;page:Target;icon:any;images?:Record<'ar'|'en',string>}> = [
+  {key:'kids',page:'kids',icon:Baby,images:{ar:new URL('../images/Ticket shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/ticket shortcut english.PNG',import.meta.url).href}},
+  {key:'cafe',page:'cafe',icon:Coffee,images:{ar:new URL('../images/cafe shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/cafe shortcut english.PNG',import.meta.url).href}},
+  {key:'kitchen',page:'kitchen',icon:Menu,images:{ar:new URL('../images/kitchen shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/kitchen shortcut english.PNG',import.meta.url).href}},
+  {key:'menu',page:'menu',icon:Menu,images:{ar:new URL('../images/menu shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/menu shorcut english.PNG',import.meta.url).href}},
+  {key:'pricing',page:'pricing',icon:WalletCards,images:{ar:new URL('../images/icon_center_ar_robot_prices.PNG',import.meta.url).href,en:new URL('../images/prices shortcut english.PNG',import.meta.url).href}},
+  {key:'memberships',page:'memberships',icon:Users},
+  {key:'shifts',page:'shifts',icon:WalletCards,images:{ar:new URL('../images/shifts shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/shifts shortcut english.PNG',import.meta.url).href}},
+  {key:'inventory',page:'inventory',icon:Boxes},
+  {key:'reports',page:'reports',icon:FileBarChart2,images:{ar:new URL('../images/history shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/history shortcut english.PNG',import.meta.url).href}},
+  {key:'auditLog',page:'audit',icon:FileBarChart2,images:{ar:new URL('../images/history shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/history shortcut english.PNG',import.meta.url).href}},
+  {key:'team',page:'team',icon:ShieldCheck},
+  {key:'messages',page:'messages',icon:MessageCircle,images:{ar:new URL('../images/chat shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/chat shortcut english.PNG',import.meta.url).href}},
+  {key:'settings',page:'settings',icon:Settings,images:{ar:new URL('../images/setting shortcut arabic.PNG',import.meta.url).href,en:new URL('../images/setting shortcut english.PNG',import.meta.url).href}},
+];
 
 export function DashboardView({ data, lang, text, refresh, network, notify, onNavigate }: ViewProps & { onNavigate:(page:Target)=>void }) {
   const currency=data.report?.currency||data.bootstrap?.pricing?.currency||'EGP';
@@ -19,7 +33,7 @@ export function DashboardView({ data, lang, text, refresh, network, notify, onNa
     <div className="stats-grid"><Stat icon={<WalletCards size={18}/>} label={lang==='ar'?'إيراد اليوم المسجل':'Today’s recorded payments'} value={groupedTotal('payment')} sub={`${payments.filter((x:any)=>x.kind==='payment').reduce((s:number,x:any)=>s+Number(x.count||0),0)} ${text('payments')}`} kind="violet"/><Stat icon={<ArrowDownLeft size={18}/>} label={lang==='ar'?'الاستردادات':'Refunds'} value={groupedTotal('refund')} sub={`${payments.filter((x:any)=>x.kind==='refund').reduce((s:number,x:any)=>s+Number(x.count||0),0)} ${lang==='ar'?'حركة':'transactions'}`} kind="coral"/><Stat icon={<Baby size={18}/>} label={lang==='ar'?'تذاكر نشطة':'Active Kids tickets'} value={String(tickets)} sub={lang==='ar'?'تذاكر محفوظة في الخادم':'server-saved tickets'} kind="blue"/><Stat icon={<Coffee size={18}/>} label={lang==='ar'?'طلبات المقهى الحالية':'Current Café orders'} value={String(orders)} sub={lang==='ar'?'طلبات في المطبخ/انتظار الدفع':'kitchen or awaiting payment'} kind="orange"/></div>
     <div className="dashboard-grid"><Card><SectionTitle extra={<Badge kind={network==='online'?'success':network==='offline'?'danger':'warning'}>{text(network)}</Badge>}>{lang==='ar'?'الورديات المفتوحة':'Open shifts'}</SectionTitle>{openShifts.length===0?<EmptyState title={lang==='ar'?'لا توجد وردية مفتوحة':'No open shifts'} detail={lang==='ar'?'افتح وردية الأطفال أو المقهى قبل تسجيل المقبوضات.':'Open an area shift before recording cash transactions.'}/>:<div className="shift-summary">{openShifts.map((shift:any)=><button key={shift.id} className="shift-summary-row" onClick={()=>onNavigate('shifts')}><span className="shift-area-icon">{shift.area==='kids'?<Baby size={17}/>:<Coffee size={17}/>}</span><span><b>{shift.area==='kids'?text('kids'):text('cafe')}</b><small>{formatDate(shift.openedAt||shift.opened_at,lang)} · {shift.currency}</small></span><strong>{formatMoney(Number(shift.expectedMinor??shift.expected_minor??0),shift.currency,lang)}</strong><Badge kind="success">{text('open')}</Badge></button>)}</div>}<Button kind="secondary" onClick={()=>onNavigate('shifts')}>{text('shifts')}</Button></Card>
       <Card><SectionTitle>{lang==='ar'?'نشاط المدفوعات':'Payment activity'}</SectionTitle>{payments.length===0?<EmptyState title={lang==='ar'?'لا توجد حركات مدفوعات اليوم':'No payments today'} detail={lang==='ar'?'التقارير تُحسب من السجل المالي الدائم.':'Reports are calculated from the durable financial ledger.'}/>:<div className="payment-breakdown">{payments.slice(0,8).map((x:any,index:number)=><div key={`${x.business_type}-${x.kind}-${x.method}-${x.currency}-${index}`} className="payment-row"><span className={`payment-kind payment-kind-${x.kind}`}>{x.kind==='payment'?<ArrowUpRight size={16}/>:<ArrowDownLeft size={16}/>}</span><span><b>{text(businessTypeTranslationKey(x.business_type))} · {x.method}</b><small>{x.count} {text('payments')} · {x.currency}</small></span><strong>{formatMoney(Number(x.totalMinor),x.currency,lang)}</strong></div>)}</div>}</Card></div>
-    <Card><SectionTitle>{lang==='ar'?'اختصارات العمل':'Quick actions'}</SectionTitle><div className="quick-actions">{quick.map(({key,page,icon:Icon})=><button key={page} className="quick-action" onClick={()=>onNavigate(page)}><span><Icon size={19}/></span><b>{text(key)}</b><small>{lang==='ar'?'فتح مساحة العمل':'Open workspace'}</small></button>)}</div></Card>
+    <Card><SectionTitle>{lang==='ar'?'اختصارات العمل':'Quick actions'}</SectionTitle><div className="quick-actions">{quick.map(({key,page,icon:Icon,images})=><button key={page} className="quick-action" onClick={()=>onNavigate(page)}><span className="quick-action-art">{images?<img src={images[lang]} alt="" loading="lazy"/>:<Icon size={22}/>}</span><b>{text(key)}</b><small>{lang==='ar'?'فتح مساحة العمل':'Open workspace'}</small></button>)}</div></Card>
   </div>;
 }
 

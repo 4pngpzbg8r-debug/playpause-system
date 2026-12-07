@@ -6,7 +6,17 @@ import { kidsReceiptMarkup, openReceiptPrint, type ReceiptPaper } from './receip
 import type { ViewProps } from './types.js';
 
 const methods = ['cash', 'instapay', 'card', 'other'] as const;
-const stepMinutes = 30;
+const durationOptions = Array.from({ length: 48 }, (_, index) => (index + 1) * 30);
+function durationLabel(minutes: number, lang: 'ar' | 'en') {
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  if (lang === 'ar') {
+    if (minutes === 30) return 'نصف ساعة';
+    return `${hours ? `${hours} ساعة` : ''}${remainingMinutes ? ' ونصف' : ''}`;
+  }
+  if (minutes === 30) return '30 minutes';
+  return `${hours}${remainingMinutes ? ':30' : ''} ${hours === 1 && !remainingMinutes ? 'hour' : 'hours'}`;
+}
 function countdownText(ms: number) {
   const totalSeconds = Math.floor(Math.abs(ms) / 1000);
   const hours = Math.floor(totalSeconds / 3600);
@@ -40,6 +50,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const [customerId, setCustomerId] = useState('');
   const [membershipId, setMembershipId] = useState('');
   const [quote, setQuote] = useState<any>(null);
+  const [quoteError, setQuoteError] = useState('');
   const [busy, setBusy] = useState(false);
   const [extendBy, setExtendBy] = useState<Record<string, string>>({});
   const [now, setNow] = useState(Date.now());
@@ -58,8 +69,36 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const upcoming = useMemo(() => active.filter((ticket: any) => new Date(ticket.expectedEndAt).getTime() > now).sort((a: any, b: any) => new Date(a.expectedEndAt).getTime() - new Date(b.expectedEndAt).getTime()), [active, now]);
   const overdue = useMemo(() => active.filter((ticket: any) => new Date(ticket.expectedEndAt).getTime() <= now).sort((a: any, b: any) => new Date(a.expectedEndAt).getTime() - new Date(b.expectedEndAt).getTime()), [active, now]);
   const fmt = (minor: number) => formatMoney(minor, currency, lang);
+  const priceReady = Boolean(data.bootstrap?.pricing);
 
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => {
+    const durationMinutes = Number(duration);
+    const siblingCount = Number(siblings);
+    const companionCount = Number(companions);
+    if (!priceReady || !Number.isInteger(durationMinutes) || durationMinutes < 30 || durationMinutes > 1440 || durationMinutes % 30 !== 0 ||
+      !Number.isInteger(siblingCount) || siblingCount < 0 || siblingCount > 20 ||
+      !Number.isInteger(companionCount) || companionCount < 0 || companionCount > 20) {
+      setQuote(null);
+      setQuoteError('');
+      return;
+    }
+
+    let current = true;
+    setQuote(null);
+    setQuoteError('');
+    const timer = window.setTimeout(() => {
+      void api<any>('/api/public/kids/tickets/preview', {
+        method: 'POST',
+        body: JSON.stringify({ durationMinutes, siblings: siblingCount, companionCount, ...(customerId ? { customerId } : {}), ...(membershipId ? { membershipId } : {}) }),
+      }).then((result) => {
+        if (current) setQuote(result.quote);
+      }).catch((error: any) => {
+        if (current) setQuoteError(error.message || (lang === 'ar' ? 'تعذر تحديث معاينة السعر.' : 'Could not update the price preview.'));
+      });
+    }, 300);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [companions, customerId, duration, lang, membershipId, priceReady, siblings]);
   useEffect(() => {
     let current = true;
     void api<any>('/api/public/kids/tickets?status=all').then((result) => {
@@ -72,17 +111,18 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
 
   const apiAction = async (fn: () => Promise<any>, success: string) => {
     setBusy(true);
-    try { await fn(); notify(success, 'success'); setQuote(null); await refresh(); return true; }
+    try { const result = await fn(); notify(success, 'success'); setQuote(null); await refresh(); return result; }
     catch (error: any) { notify(error.message || 'The server did not confirm this operation.', 'error'); return false; }
     finally { setBusy(false); }
   };
 
   const preview = async () => {
     setBusy(true);
+    setQuoteError('');
     try {
       const result = await api<any>('/api/public/kids/tickets/preview', { method: 'POST', body: JSON.stringify({ durationMinutes: Number(duration), siblings: Number(siblings), companionCount: Number(companions), ...(customerId ? { customerId } : {}), ...(membershipId ? { membershipId } : {}) }) });
       setQuote(result.quote);
-    } catch (error: any) { setQuote(null); notify(error.message, 'error'); }
+    } catch (error: any) { setQuote(null); setQuoteError(error.message); notify(error.message, 'error'); }
     finally { setBusy(false); }
   };
 
@@ -91,14 +131,27 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     const siblingCount = Number(siblings);
     const names = siblingNames.slice(0, siblingCount).map((name) => name.trim());
     if (siblingCount && (names.length !== siblingCount || names.some((name) => !name))) return notify(lang === 'ar' ? 'أدخل اسم كل شقيق أو أزل العدد غير المطلوب.' : 'Enter each sibling’s name or reduce the sibling count.', 'error');
+    const printWindow = window.open('', '_blank', 'width=520,height=820');
     try {
       const advanceMinor = moneyMinor(advance || '0', currency);
       const saved = await apiAction(() => api('/api/public/kids/tickets', {
         method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() },
         body: JSON.stringify({ childName, childAge: childAge === '' ? null : Number(childAge), parentName: parentName || null, parentPhone: phone || null, durationMinutes: Number(duration), siblings: siblingCount, siblingNames: names, supervisors: Number(companions), companionCount: Number(companions), advanceMinor, paymentMethod: method, customerId: customerId || null, membershipId: membershipId || null }),
       }), lang === 'ar' ? 'تم حفظ التذكرة على الخادم.' : 'Ticket saved by the server.');
-      if (saved) { setChildName(''); setChildAge(''); setParentName(''); setPhone(''); setSiblings('0'); setSiblingNames([]); setAdvance('0'); setQuote(null); }
-    } catch (error: any) { notify(error.message, 'error'); }
+      if (saved) {
+        if (saved.ticket && printWindow) {
+          if (!openReceiptPrint(kidsReceiptMarkup(saved.ticket, lang, receiptPaper), lang === 'ar' ? 'تذكرة PLAYPAUSE للأطفال' : 'PLAYPAUSE Kids Area ticket', printWindow)) {
+            printWindow.close();
+            notify(lang === 'ar' ? 'تم حفظ التذكرة، لكن تعذر فتح الطباعة. استخدم زر الطباعة في قائمة التذاكر.' : 'Ticket saved, but printing could not start. Use the ticket’s print action in the list.', 'warning');
+          }
+        } else {
+          printWindow?.close();
+          if (!saved.ticket) notify(lang === 'ar' ? 'تم حفظ التذكرة، لكن لم تصل بيانات الطباعة من الخادم.' : 'Ticket saved, but the server did not return printable ticket details.', 'warning');
+          else notify(lang === 'ar' ? 'تم حفظ التذكرة. اسمح بالنوافذ المنبثقة لطباعة التذكرة تلقائياً؛ يمكنك طباعتها من القائمة.' : 'Ticket saved. Allow pop-ups to print automatically; you can also print it from the ticket list.', 'warning');
+        }
+        setChildName(''); setChildAge(''); setParentName(''); setPhone(''); setSiblings('0'); setSiblingNames([]); setAdvance('0'); setQuote(null);
+      } else printWindow?.close();
+    } catch (error: any) { printWindow?.close(); notify(error.message, 'error'); }
   };
 
   const checkout = async () => {
@@ -128,11 +181,6 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     const count = Math.max(0, Math.min(20, Number(value) || 0)); setSiblings(value);
     setSiblingNames((previous) => Array.from({ length: count }, (_, index) => previous[index] || '')); setQuote(null);
   };
-  const setDurationBy = (delta: number) => {
-    const next = Math.max(stepMinutes, Math.min(1440, Number(duration || stepMinutes) + delta));
-    setDuration(String(Math.round(next / stepMinutes) * stepMinutes)); setQuote(null);
-  };
-
   const ticketNumber = (ticket: any) => ticket.dailyNumber ?? ticket.ticketNumber ?? ticket.code;
   const remainingMs = (ticket: any) => new Date(ticket.expectedEndAt).getTime() - now;
   const statusTextFor = (ticket: any) => {
@@ -204,7 +252,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
         <Field label={text('phone')}><Input value={phone} onChange={(event) => setPhone(event.target.value)} type="tel" maxLength={40} autoComplete="tel"/></Field>
         <Field label={text('customer')}><Select value={customerId} onChange={(event) => { setCustomerId(event.target.value); setMembershipId(''); }}><option value="">{lang === 'ar' ? 'بدون ربط بملف عميل' : 'No customer linked'}</option>{customers.map((customer: any) => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` · ${customer.phone}` : ''}</option>)}</Select></Field>
         {data.memberships?.enabled && <Field label={text('membership')}><Select value={membershipId} onChange={(event) => setMembershipId(event.target.value)}><option value="">{lang === 'ar' ? 'بدون عضوية' : 'No membership'}</option>{members.filter((member: any) => member.status === 'active' && (!customerId || member.customerId === customerId)).map((member: any) => <option key={member.id} value={member.id}>{member.customerName} · {member.planName}</option>)}</Select></Field>}
-        <Field label={text('duration')}><div className="duration-stepper"><button type="button" onClick={() => setDurationBy(-stepMinutes)} aria-label={lang === 'ar' ? 'تقليل نصف ساعة' : 'Reduce by 30 minutes'}>−</button><Input type="number" min="30" max="1440" step="30" value={duration} onChange={(event) => { setDuration(event.target.value); setQuote(null); }} required/><button type="button" onClick={() => setDurationBy(stepMinutes)} aria-label={lang === 'ar' ? 'زيادة نصف ساعة' : 'Add 30 minutes'}>+</button></div></Field>
+        <Field label={text('duration')}><Select value={duration} onChange={(event) => { setDuration(event.target.value); setQuote(null); }} required>{durationOptions.map((minutes) => <option key={minutes} value={minutes}>{durationLabel(minutes, lang)}</option>)}</Select></Field>
         <Field label={text('siblings')}><Input type="number" min="0" max="20" step="1" value={siblings} onChange={(event) => setSiblingCount(event.target.value)}/></Field>
         <Field label={lang === 'ar' ? 'عدد المرافقين' : 'Companion count'}><Input type="number" min="0" max="20" step="1" value={companions} onChange={(event) => { setCompanions(event.target.value); setQuote(null); }}/></Field>
         {siblingNames.map((name, index) => <Field key={index} label={`${lang === 'ar' ? 'اسم الشقيق' : 'Sibling name'} ${index + 1}`}><Input value={name} onChange={(event) => setSiblingNames((previous) => previous.map((old, item) => item === index ? event.target.value : old))} maxLength={191} required/></Field>)}
@@ -212,7 +260,8 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
         <Field label={text('paymentMethod')}><Select value={method} onChange={(event) => setMethod(event.target.value)}>{methods.map((value) => <option key={value} value={value}>{text(value)}</option>)}</Select></Field>
         <div className="form-actions"><Button kind="secondary" type="button" onClick={() => void preview()} loading={busy}>{text('previewPrice')}</Button><Button type="submit" loading={busy} disabled={!data.bootstrap?.pricing}>{text('newTicket')}</Button></div>
       </form>
-      {quote && <div className="quote-panel"><div><span>{text('quote')}</span><strong>{fmt(quote.totalMinor)}</strong></div><p>{lang === 'ar' ? `السعر قبل الخصم ${fmt(quote.baseMinor)} · الخصم ${fmt(quote.discountMinor)} · الأطفال ${quote.headCount}` : `Base ${fmt(quote.baseMinor)} · discount ${fmt(quote.discountMinor)} · ${quote.headCount} child(ren)`}</p>{quote.applied?.length > 0 && <ul>{quote.applied.map((item: any) => <li key={item.id}>{item.id === 'sibling-discount' ? (lang === 'ar' ? 'خصم الأشقاء' : 'Sibling discount') : item.name}: −{fmt(item.discountMinor)}</li>)}</ul>}{quote.companionChargeMinor > 0 && <p>{lang === 'ar' ? 'رسوم المرافقين الإضافيين' : 'Additional companion charge'}: {fmt(quote.companionChargeMinor)}</p>}<small>{lang === 'ar' ? 'المعاينة توضيحية؛ السعر النهائي يحسبه الخادم عند التسجيل.' : 'Preview only. The server recalculates the final price on save.'}</small></div>}
+      {quoteError && <Alert kind="error">{quoteError}</Alert>}
+      {quote && <div className="quote-panel"><div><span>{text('quote')}</span><strong>{fmt(quote.totalMinor)}</strong></div><p>{lang === 'ar' ? `السعر قبل الخصم ${fmt(quote.baseMinor)} · الخصم ${fmt(quote.discountMinor)} · الأطفال ${quote.headCount}` : `Base ${fmt(quote.baseMinor)} · discount ${fmt(quote.discountMinor)} · ${quote.headCount} child(ren)`}</p>{quote.applied?.length > 0 && <ul>{quote.applied.map((item: any) => <li key={item.id}>{item.id === 'sibling-discount' ? (lang === 'ar' ? 'خصم الأشقاء' : 'Sibling discount') : item.name}: −{fmt(item.discountMinor)}</li>)}</ul>}{quote.companionChargeMinor > 0 && <p>{lang === 'ar' ? 'رسوم المرافقين الإضافيين' : 'Additional companion charge'}: {fmt(quote.companionChargeMinor)}</p>}<small>{lang === 'ar' ? 'معاينة مباشرة؛ السعر النهائي يحسبه الخادم عند التسجيل.' : 'Live preview. The server recalculates the final price on save.'}</small></div>}
       <small className="subtle-note">{lang === 'ar' ? `الأسعار والفترات تُحتسب على الخادم. كل مرافق ضمن أول ${pricing.companionFreeCount ?? 1} مجاني؛ تُطبق سياسة الشقيق والعضوية الحالية.` : `The server calculates charges. The first ${pricing.companionFreeCount ?? 1} companion(s) are free; sibling and membership policies apply.`}</small>
     </Card>
     <Card className="ticket-list-card">

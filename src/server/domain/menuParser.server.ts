@@ -89,14 +89,40 @@ export function normalizedMenuName(value: string) {
   return value.normalize('NFKC').toLocaleLowerCase().replace(/[\u200e\u200f\u202a-\u202e]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 }
 
-/** Extraction boundary: hosted workers cannot run PDF.js, Poppler or OCR.
- * PDF callers supply the already extracted UTF-8 text as a multipart `text` field.
- * TXT uploads use their own decoded contents. Never interpret PDF bytes as text.
- */
 export async function extractMenuDocument(bytes: Uint8Array, plainText: boolean, text?: string) {
-  if (!plainText && text === undefined) throw new Error('PDF text extraction is unavailable; upload a .txt export or provide the text field.');
-  const source = plainText ? new TextDecoder('utf-8', { fatal: true }).decode(bytes) : text!;
-  const pages = source.split('\f');
+  let source: string;
+  let pageTexts: string[];
+  if (plainText) {
+    source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    pageTexts = source.split('\f');
+  } else {
+    if (text?.trim()) {
+      source = text;
+      pageTexts = source.split('\f');
+    } else {
+      if (typeof globalThis.DOMMatrix === 'undefined') {
+        const { default: DOMMatrixShim } = await import('@thednp/dommatrix');
+        Object.defineProperty(globalThis, 'DOMMatrix', { value: DOMMatrixShim, configurable: true, writable: true });
+      }
+      const { PDFParse } = await import('pdf-parse');
+      const parser = new PDFParse({ data: bytes });
+      try {
+        const result = await parser.getText();
+        pageTexts = result.pages.map((page) => page.text);
+        source = pageTexts.join('\n\n');
+      } finally {
+        await parser.destroy();
+      }
+    }
+  }
+  const pages = pageTexts.length ? pageTexts : source.split('\f');
   if (pages.length > 40) throw new Error('PDF page count must be between 1 and 40.');
-  return { text: pages.join('\n\n'), pageCount: pages.length, unreadablePages: pages.flatMap((page, index) => page.trim().length < 18 ? [index + 1] : []), ocrUsed: false, ocrAvailable: false, textExtractor: 'pre-extracted-text' };
+  return {
+    text: pages.join('\n\n'),
+    pageCount: pages.length,
+    unreadablePages: pages.flatMap((page, index) => page.trim().length < 18 ? [index + 1] : []),
+    ocrUsed: false,
+    ocrAvailable: false,
+    textExtractor: plainText ? 'utf8-text' : text?.trim() ? 'pre-extracted-text' : 'pdf-parse',
+  };
 }

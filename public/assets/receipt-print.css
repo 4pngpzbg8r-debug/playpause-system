@@ -1,0 +1,206 @@
+.receipt-preview-stage {
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #e7e7e7;
+}
+
+.kids-receipt {
+  width: min(100%, 190mm);
+  margin: 0 auto;
+  padding: 10mm;
+  background: #fff;
+  color: #111;
+  font-family: "Cairo", "Noto Sans Arabic", Arial, sans-serif;
+  line-height: 1.4;
+  box-shadow: 0 2px 12px #0002;
+}
+
+.ticket-stub {
+  display: grid;
+  grid-template-columns: minmax(85px, 0.62fr) minmax(0, 1.7fr);
+  grid-template-areas:
+    "brand brand"
+    "number fields";
+  gap: 18px 22px;
+  min-height: 300px;
+  padding: 8px 4px 24px;
+  border-bottom: 5px dotted #111;
+  break-inside: avoid;
+}
+
+.ticket-stub:nth-of-type(2) {
+  padding-top: 20px;
+  border-bottom: 2px solid #111;
+}
+
+.ticket-brand {
+  grid-area: brand;
+  display: grid;
+  justify-items: center;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #111;
+}
+
+.ticket-brand img {
+  display: none;
+}
+
+.ticket-wordmark {
+  font-family: Arial, sans-serif;
+  font-size: clamp(1.7rem, 5vw, 3rem);
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  line-height: 1;
+}
+
+.ticket-submark {
+  margin-top: 4px;
+  font-family: Arial, sans-serif;
+  font-size: 1.15rem;
+  letter-spacing: 0.46em;
+}
+
+.ticket-fields {
+  grid-area: fields;
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  padding-top: 4px;
+}
+
+.ticket-fields .receipt-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: clamp(0.78rem, 2.8vw, 1.08rem);
+}
+
+.ticket-fields .receipt-label {
+  flex: 0 0 auto;
+}
+
+.ticket-fields .receipt-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ticket-number {
+  grid-area: number;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  align-self: start;
+  padding-top: 6px;
+  font-family: "Arial Narrow", Arial, sans-serif;
+  text-align: center;
+}
+
+.ticket-number strong {
+  font-size: clamp(4.5rem, 15vw, 8rem);
+  font-weight: 500;
+  line-height: 0.95;
+}
+
+.ticket-number span {
+  max-width: 100px;
+  margin-top: 12px;
+  font-size: 0.8rem;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+}
+
+.ticket-terms {
+  padding: 18px 4px 0;
+  text-align: start;
+  break-inside: avoid;
+}
+
+.ticket-terms h2 {
+  margin: 0 0 8px;
+  font-size: 1.35rem;
+}
+
+.ticket-terms ul {
+  margin: 0;
+  padding-inline-start: 22px;
+}
+
+.ticket-terms li {
+  margin: 0 0 8px;
+}
+
+.ticket-terms p {
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 2px solid #111;
+  text-align: center;
+  font-size: 0.8rem;
+}
+
+.kids-receipt[data-paper="roll"] {
+  width: 71.7mm;
+  padding: 4mm;
+}
+
+.kids-receipt[data-paper="roll"] .ticket-stub {
+  grid-template-columns: 0.55fr 1.45fr;
+  gap: 10px;
+  min-height: 0;
+  padding-bottom: 16px;
+}
+
+.kids-receipt[data-paper="roll"] .ticket-number strong {
+  font-size: 4rem;
+}
+
+.kids-receipt[data-paper="roll"] .ticket-fields .receipt-row {
+  font-size: 0.72rem;
+}
+
+@media (max-width: 560px) {
+  .receipt-preview-stage {
+    padding: 8px;
+  }
+
+  .kids-receipt {
+    padding: 5mm;
+  }
+
+  .ticket-stub {
+    grid-template-columns: minmax(68px, 0.5fr) minmax(0, 1.5fr);
+    gap: 12px;
+    min-height: 250px;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 8mm;
+  }
+
+  body.receipt-print-page {
+    margin: 0;
+    background: #fff;
+  }
+
+  .kids-receipt {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .kids-receipt[data-paper="roll"] {
+    width: 71.7mm;
+  }
+
+  .ticket-stub,
+  .ticket-terms {
+    break-inside: avoid;
+  }
+}

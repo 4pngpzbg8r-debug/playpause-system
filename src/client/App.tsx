@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { lovable } from '@/integrations/lovable';
 import { Bell, Coffee, LayoutDashboard, LogOut, Moon, Settings, ShieldCheck, Sun, Users, Utensils, WalletCards, Baby, Boxes, BadgePercent, UserRound, RefreshCw, Link2, ClipboardList, ScrollText, Mail, KeyRound, UserPlus } from 'lucide-react';
-import { signInWithUsername, setupOwnerAccount, signOutEverywhere } from './authBridge.js';
+import { signInWithUsername, setupOwnerAccount, signOutEverywhere, usesLovableOAuthBroker } from './authBridge.js';
 import { api, ApiError, formatMoney, idempotencyKey } from './api.js';
 import { t as translate, type Language } from './i18n.js';
 import type { AppData, Notice, NoticeType, NetworkState, Role, User } from './types.js';
@@ -244,9 +244,15 @@ export function App() {
     setBusy(true);
     setAuthError(null);
     try {
-      const result = await lovable.auth.signInWithOAuth('google', { redirect_uri: window.location.origin });
-      if (result.error) throw result.error;
-      if (result.redirected) return;
+      if (usesLovableOAuthBroker(window.location.hostname)) {
+        const result = await lovable.auth.signInWithOAuth('google', { redirect_uri: window.location.origin });
+        if (result.error) throw result.error;
+        if (result.redirected) return;
+      } else {
+        const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
+        if (error) throw error;
+        return;
+      }
       notify(lang === 'ar' ? 'تم تسجيل الدخول بأمان.' : 'Signed in securely.', 'success');
       await loadIdentity();
     } catch (error: unknown) {

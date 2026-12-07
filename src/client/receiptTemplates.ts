@@ -124,7 +124,7 @@ export function cafeReceiptMarkup(snapshot: any, lang: ReceiptLanguage, paper: R
 
 export function openReceiptPrint(markup: string, title: string, existingWindow?: Window | null) {
   const popup = existingWindow === undefined ? window.open('', '_blank', 'width=520,height=820') : existingWindow;
-  if (!popup) return false;
+  if (!popup || popup.closed) return false;
   const cssUrl = new URL('/assets/receipt-print.css', window.location.href).href;
   popup.document.open();
   popup.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="${escapeHtml(cssUrl)}"></head><body class="receipt-print-page">${markup}</body></html>`);

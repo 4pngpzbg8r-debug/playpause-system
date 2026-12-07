@@ -3,6 +3,13 @@
 // platform auth service and is attached to every API request as a bearer token.
 import { supabase } from '@/integrations/supabase/client';
 
+const lovableOAuthHosts = ['lovableproject.com', 'lovableproject-dev.com', 'lovable.app', 'gpt-eng.com', 'gptengineer.run'];
+
+export function usesLovableOAuthBroker(hostname: string) {
+  const host = hostname.toLowerCase();
+  return lovableOAuthHosts.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
 export async function getAccessToken(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? null;

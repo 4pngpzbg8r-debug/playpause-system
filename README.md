@@ -24,3 +24,13 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+### Production preview
+
+To preview the Cloudflare worker build locally, build first and then start the
+generated worker with Wrangler:
+
+```sh
+npm run build
+npm run preview
+```
