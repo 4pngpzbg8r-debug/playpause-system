@@ -7,7 +7,7 @@ const lovableOAuthHosts = ['lovableproject.com', 'lovableproject-dev.com', 'lova
 
 export function usesLovableOAuthBroker(hostname: string) {
   const host = hostname.toLowerCase();
-  return lovableOAuthHosts.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  return host === 'localhost' || lovableOAuthHosts.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
 export async function getAccessToken(): Promise<string | null> {
