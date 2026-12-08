@@ -64,14 +64,20 @@ function kidsTicketStub(snapshot: any, lang: ReceiptLanguage, ticketNumber: stri
 export function kidsReceiptMarkup(ticket: any, lang: ReceiptLanguage, paper: ReceiptPaper = 'a4') {
   const snapshot = ticket?.receiptSnapshot || ticket || {};
   const ticketNumber = String(snapshot.ticketNumber ?? snapshot.dailyNumber ?? ticket?.ticketNumber ?? ticket?.dailyNumber ?? ticket?.code ?? '—');
+  const graceMinutes = Number(
+    snapshot.overtimeGraceMinutes
+      ?? ticket?.pricingSnapshot?.pricingConfig?.overtimeGraceMinutes
+      ?? ticket?.pricingSnapshot?.overtimeGraceMinutes
+      ?? 15,
+  );
   const terms = lang === 'ar'
     ? [
-      'بعد انتهاء التذكرة، يتم منح 15 دقيقة إضافية كفترة سماح لمغادرة الطفل، وبعد الدقيقة 15 يضيف النظام تلقائياً تكلفة نصف ساعة إضافية على الفاتورة.',
+      `بعد انتهاء التذكرة، يتم منح ${graceMinutes} دقيقة كفترة سماح لمغادرة الطفل، وبعدها يضيف النظام تلقائياً تكلفة نصف ساعة إضافية على الفاتورة.`,
       'لا يسمح بخروج أي طفل من البوابة أو عودته إليها إلا بحضور واستلام ولي الأمر شخصياً.',
       'يرجى الاحتفاظ بالسوار والإيصال حتى الخروج النهائي.',
     ]
     : [
-      'A 15-minute grace period is provided after the scheduled ticket end for collecting the child. After the 15-minute grace period, a half-hour charge is added according to the published pricing policy.',
+      `A ${graceMinutes}-minute grace period is provided after the scheduled ticket end for collecting the child. After that, a half-hour charge is added according to the published pricing policy.`,
       'Children may not leave or re-enter through the gate unless personally accompanied and collected by their guardian.',
       'Please keep the wristband and receipt until final exit.',
     ];
@@ -119,7 +125,7 @@ export function cafeReceiptMarkup(snapshot: any, lang: ReceiptLanguage, paper: R
   const previewBanner = receipt.status === 'preview'
     ? `<p class="receipt-preview-banner">${lang === 'ar' ? 'معاينة فقط — لم تتم تسوية الفاتورة' : 'PREVIEW ONLY — INVOICE NOT SETTLED'}</p>`
     : '';
-  return `<article class="receipt-sheet cafe-receipt" data-paper="${paper}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">${previewBanner}<header class="cafe-receipt-brand"><img src="/assets/playpause-mark.png" alt="PLAYPAUSE"><h1>${title}</h1></header><section class="cafe-receipt-meta">${metaRows}</section><div class="cafe-receipt-items">${items.map((item: any) => cafeItemLine(item, lang, currency)).join('')}</div><section class="cafe-receipt-totals">${detail(lang === 'ar' ? 'الإجمالي قبل الخصم:' : 'Subtotal:', subtotal)}${discountMinor ? detail(lang === 'ar' ? 'الخصم:' : 'Discount:', `−${discount}`) : ''}${serviceMinor ? detail(lang === 'ar' ? 'رسوم الخدمة:' : 'Service charge:', formatMoney(serviceMinor, currency, lang)) : ''}${taxMinor ? detail(lang === 'ar' ? 'ضريبة القيمة المضافة:' : 'VAT:', formatMoney(taxMinor, currency, lang)) : ''}<div class="cafe-grand-total"><span>${lang === 'ar' ? 'الإجمالي النهائي:' : 'Grand total:'}</span><strong>${total}</strong></div>${detail(lang === 'ar' ? 'المدفوع:' : 'Paid:', paid)}${detail(lang === 'ar' ? 'المتبقي:' : 'Due:', due)}${detail(lang === 'ar' ? 'طريقة الدفع:' : 'Payment method:', paymentText)}</section><footer class="cafe-receipt-footer">${lang === 'ar' ? 'شكراً لزيارتكم PLAYPAUSE' : 'Thank you for visiting PLAYPAUSE'}</footer></article>`;
+  return `<article class="receipt-sheet cafe-receipt" data-paper="${paper}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">${previewBanner}<header class="cafe-receipt-brand"><img src="/assets/playpause-mark.png" alt="PLAYPAUSE"><h1>${title}</h1></header><section class="cafe-receipt-meta">${metaRows}</section><div class="cafe-receipt-items">${items.map((item: any) => cafeItemLine(item, lang, currency)).join('')}</div><section class="cafe-receipt-totals">${detail(lang === 'ar' ? 'الإجمالي قبل الخصم:' : 'Subtotal:', subtotal)}${discountMinor ? detail(lang === 'ar' ? 'الخصم:' : 'Discount:', `−${discount}`) : ''}${receipt.serviceEnabled || serviceMinor ? detail(lang === 'ar' ? `رسوم الخدمة (${receipt.serviceRatePercent ?? 0}٪):` : `Service charge (${receipt.serviceRatePercent ?? 0}%):`, formatMoney(serviceMinor, currency, lang)) : ''}${receipt.vatEnabled || taxMinor ? detail(lang === 'ar' ? `ضريبة القيمة المضافة (${receipt.vatRatePercent ?? 0}٪):` : `VAT (${receipt.vatRatePercent ?? 0}%):`, formatMoney(taxMinor, currency, lang)) : ''}<div class="cafe-grand-total"><span>${lang === 'ar' ? 'الإجمالي النهائي:' : 'Grand total:'}</span><strong>${total}</strong></div>${detail(lang === 'ar' ? 'المدفوع:' : 'Paid:', paid)}${detail(lang === 'ar' ? 'المتبقي:' : 'Due:', due)}${detail(lang === 'ar' ? 'طريقة الدفع:' : 'Payment method:', paymentText)}</section><footer class="cafe-receipt-footer">${lang === 'ar' ? 'شكراً لزيارتكم PLAYPAUSE' : 'Thank you for visiting PLAYPAUSE'}</footer></article>`;
 }
 
 export function openReceiptPrint(markup: string, title: string, existingWindow?: Window | null) {

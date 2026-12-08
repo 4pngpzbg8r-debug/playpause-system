@@ -47,6 +47,16 @@
   display: none;
 }
 
+.ticket-stub:first-of-type .ticket-wordmark {
+  display: none;
+}
+
+.ticket-stub:first-of-type .ticket-submark {
+  margin-top: 0;
+  font-size: 1.8rem;
+  letter-spacing: 0.55em;
+}
+
 .ticket-wordmark {
   font-family: Arial, sans-serif;
   font-size: clamp(1.7rem, 5vw, 3rem);
