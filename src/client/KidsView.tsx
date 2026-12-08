@@ -58,7 +58,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const [checkoutTarget, setCheckoutTarget] = useState<any>(null);
   const [refundTarget, setRefundTarget] = useState<any>(null);
   const [receiptTarget, setReceiptTarget] = useState<any>(null);
-  const [receiptPaper, setReceiptPaper] = useState<ReceiptPaper>('a4');
+  const [receiptPaper, setReceiptPaper] = useState<ReceiptPaper>('roll');
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [customMessage, setCustomMessage] = useState<Record<string, string>>({});
@@ -212,7 +212,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     const freeGraceLeft = Math.max(0, graceMinutes * 60_000 - Math.max(0, -remaining));
     const tone = ticketTone(ticket);
     return <article key={ticket.id} className={`ticket-item ticket-${tone}`}>
-      <div className="ticket-summary">
+      <div className="ticket-summary ticket-summary-open" role="button" tabIndex={0} aria-label={`${lang === 'ar' ? 'فتح تذكرة' : 'Open ticket'} ${ticket.childName} #${number}`} onClick={() => setReceiptTarget(ticket)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setReceiptTarget(ticket); } }}>
         <div className="ticket-avatar"><Baby size={20}/></div>
         <div className="ticket-main"><div className="ticket-title"><strong>{ticket.childName}</strong><Badge kind="info">#{number}</Badge>{ticket.siblingNames?.length > 0 && <Badge kind="neutral">+{ticket.siblingNames.length}</Badge>}</div>
           <span>{guardianName(ticket)} {phoneNumber ? `· ${phoneNumber}` : ''}</span>
