@@ -1,7 +1,6 @@
 import { rows, fromJson } from '@/server/db.server';
 import { json, requireUser, type Role } from '@/server/http.server';
 import { publicImageUrl } from '@/server/api/storage.server';
-import { buildBusinessInsights } from '@/server/domain/businessInsights';
 import type { ApiRoute } from '@/server/api/router.server';
 
 function jsonValue(value: unknown, fallback: any = []) { return fromJson(value, fallback); }
@@ -9,10 +8,6 @@ function businessDayWindow(timezone: string, at = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);
   const get = (k: string) => parts.find((x) => x.type === k)?.value || '';
   const date = `${get('year')}-${get('month')}-${get('day')}`;
-  return businessDateWindow(date, timezone);
-}
-
-function businessDateWindow(date: string, timezone: string) {
   const [y, m, d] = date.split('-').map(Number);
   const toUtc = (year: number, month: number, day: number) => {
     const target = Date.UTC(year, month - 1, day, 0, 0, 0);
@@ -29,13 +24,6 @@ function businessDateWindow(date: string, timezone: string) {
   const next = new Date(Date.UTC(y, m - 1, d + 1));
   const end = toUtc(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
   return { date, start, end };
-}
-
-function isIsoBusinessDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split('-').map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day;
 }
 
 async function bootstrap(request: Request): Promise<Response> {
@@ -101,110 +89,15 @@ async function audit(request: Request): Promise<Response> {
 
 async function dailyReport(request: Request): Promise<Response> {
   await requireUser(request, ['management']);
-  const [config] = await rows('SELECT timezone, currency FROM pricing_config WHERE id=1');
-  const timezone = String(config?.timezone || 'Africa/Cairo');
-  const search = new URL(request.url).searchParams;
-  const today = businessDayWindow(timezone).date;
-  const from = search.get('from') || today;
-  const to = search.get('to') || from;
-  const businessType = search.get('businessType') || 'all';
-  if (!isIsoBusinessDate(from) || !isIsoBusinessDate(to) || from > to) {
-    return json({ error: 'invalid_report_dates', message: 'Use valid from/to business dates in YYYY-MM-DD format, with from no later than to.' }, 400);
-  }
-  const requestedDays = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
-  if (requestedDays > 366) {
-    return json({ error: 'report_range_too_large', message: 'Report date ranges cannot exceed 366 days.' }, 400);
-  }
-  if (!['all', 'kids_ticket', 'cafe_order'].includes(businessType)) {
-    return json({ error: 'invalid_report_division' }, 400);
-  }
-
-  const window = businessDateWindow(from, timezone);
-  const endWindow = businessDateWindow(to, timezone);
-  const start = window.start;
-  const end = endWindow.end;
-  const divisionFilter = businessType === 'all' ? '' : ' AND business_type=?';
-  const paymentParams = businessType === 'all' ? [start, end] : [start, end, businessType];
-  const payments = await rows(
-    `SELECT business_type, kind, method, currency, SUM(amount_minor) AS total_minor, COUNT(*) AS count
-     FROM payments WHERE created_at >= ? AND created_at < ?${divisionFilter}
-     GROUP BY business_type, kind, method, currency ORDER BY business_type, kind, method, currency`,
-    paymentParams,
-  );
-  const dailyPayments = await rows(
-    `SELECT to_char(created_at AT TIME ZONE ?, 'YYYY-MM-DD') AS day,business_type,kind,currency,
-            SUM(amount_minor) AS total_minor,COUNT(*) AS count
-     FROM payments WHERE created_at >= ? AND created_at < ?${divisionFilter}
-     GROUP BY day,business_type,kind,currency ORDER BY day,business_type,kind,currency`,
-    [timezone, ...paymentParams],
-  );
-  const tickets = businessType === 'cafe_order' ? [] : await rows(
-    'SELECT status, COUNT(*) AS count FROM kids_tickets WHERE started_at >= ? AND started_at < ? GROUP BY status',
-    [start, end],
-  );
-  const orders = businessType === 'kids_ticket' ? [] : await rows(
-    'SELECT status, COUNT(*) AS count FROM cafe_orders WHERE created_at >= ? AND created_at < ? GROUP BY status',
-    [start, end],
-  );
-  const cashMovements = await rows(
-    `SELECT s.area,direction,currency,SUM(amount_minor) AS total_minor,COUNT(*) AS count
-     FROM cash_movements m JOIN shifts s ON s.id=m.shift_id
-     WHERE m.created_at >= ? AND m.created_at < ?${businessType === 'all' ? '' : " AND s.area=?"}
-     GROUP BY s.area,direction,currency ORDER BY s.area,direction,currency`,
-    businessType === 'all' ? [start, end] : [start, end, businessType === 'kids_ticket' ? 'kids' : 'cafe'],
-  );
-  const inventoryMovements = await rows(
-    `SELECT i.name AS item_name,i.unit,m.movement_type,SUM(m.delta_milli) AS delta_milli,COUNT(*) AS count
-     FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id
-     WHERE m.created_at >= ? AND m.created_at < ?
-     GROUP BY i.name,i.unit,m.movement_type ORDER BY i.name,m.movement_type`,
-    [start, end],
-  );
-  const stockRows = await rows(
-    'SELECT COUNT(*) FILTER (WHERE quantity <= 0) AS out_of_stock, COUNT(*) FILTER (WHERE quantity > 0) AS low_stock FROM inventory_items WHERE active=TRUE AND reorder_level IS NOT NULL AND quantity <= reorder_level',
-  );
-  const stock = stockRows[0] || {};
-
-  const dayCount = Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
-  const priorToDate = new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-  const priorFromDate = new Date(Date.parse(`${from}T00:00:00Z`) - dayCount * 86_400_000).toISOString().slice(0, 10);
-  const priorStart = businessDateWindow(priorFromDate, timezone).start;
-  const priorEnd = businessDateWindow(priorToDate, timezone).end;
-  const previousPayments = await rows(
-    `SELECT kind,currency,SUM(amount_minor) AS total_minor,COUNT(*) AS count
-     FROM payments WHERE created_at >= ? AND created_at < ?${divisionFilter}
-     GROUP BY kind,currency ORDER BY kind,currency`,
-    businessType === 'all' ? [priorStart, priorEnd] : [priorStart, priorEnd, businessType],
-  );
-  const paymentResult = payments.map((x: any) => ({ ...x, totalMinor: Number(x.total_minor), count: Number(x.count) }));
-  const lowStock = Number(stock.low_stock || 0);
-  const outOfStock = Number(stock.out_of_stock || 0);
-  const netSales = new Map<string, number>();
-  for (const payment of paymentResult) {
-    const sign = payment.kind === 'refund' ? -1 : payment.kind === 'payment' ? 1 : 0;
-    netSales.set(payment.currency, (netSales.get(payment.currency) || 0) + sign * payment.totalMinor);
-  }
-  return json({
-    date: from === to ? from : null,
-    from,
-    to,
-    timezone,
-    currency: config?.currency || 'EGP',
-    businessType,
-    payments: paymentResult,
-    dailyPayments: dailyPayments.map((x: any) => ({ day: x.day, businessType: x.business_type, kind: x.kind, currency: x.currency, totalMinor: Number(x.total_minor), count: Number(x.count) })),
-    previousPayments: previousPayments.map((x: any) => ({ kind: x.kind, currency: x.currency, totalMinor: Number(x.total_minor), count: Number(x.count) })),
-    previousFrom: priorFromDate,
-    previousTo: priorToDate,
-    tickets: tickets.map((x: any) => ({ status: x.status, count: Number(x.count) })),
-    orders: orders.map((x: any) => ({ status: x.status, count: Number(x.count) })),
-    cashMovements: cashMovements.map((x: any) => ({ area: x.area, direction: x.direction, currency: x.currency, totalMinor: Number(x.total_minor), count: Number(x.count) })),
-    inventoryMovements: inventoryMovements.map((x: any) => ({ itemName: x.item_name, unit: x.unit, type: x.movement_type, delta: Number(x.delta_milli) / 1000, count: Number(x.count) })),
-    inventory: { lowStock, outOfStock },
-    netSales: [...netSales].map(([currency, totalMinor]) => ({ currency, totalMinor })),
-    profit: { available: false, reason: 'Recorded expenses and a complete cost basis for every sale are not available; net profit is not calculated.' },
-    insights: buildBusinessInsights(paymentResult, { lowStock, outOfStock }),
-  });
+    const [row] = await rows('SELECT timezone, currency FROM pricing_config WHERE id=1');
+    const timezone = String(row?.timezone || 'Africa/Cairo');
+    const { date, start, end } = businessDayWindow(timezone);
+    const payments = await rows(
+      `SELECT business_type, kind, method, currency, SUM(amount_minor) AS total_minor, COUNT(*) AS count FROM payments WHERE created_at >= ? AND created_at < ? GROUP BY business_type, kind, method, currency ORDER BY business_type, kind, method`, [start, end],
+    );
+    const tickets = await rows('SELECT status, COUNT(*) AS count FROM kids_tickets WHERE started_at >= ? AND started_at < ? GROUP BY status', [start, end]);
+    const orders = await rows('SELECT status, COUNT(*) AS count FROM cafe_orders WHERE created_at >= ? AND created_at < ? GROUP BY status', [start, end]);
+    return json({ date, timezone, currency: row?.currency || 'EGP', payments: payments.map((x: any) => ({ ...x, totalMinor: Number(x.total_minor), count: Number(x.count) })), tickets: tickets.map((x) => ({ ...x, count: Number(x.count) })), orders: orders.map((x) => ({ ...x, count: Number(x.count) })) });
 
 }
 

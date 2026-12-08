@@ -325,7 +325,7 @@ export function App() {
     </form>}
     {auth === 'signedout' && <div className="social-auth-options">
       <div className="auth-divider"><span>{lang === 'ar' ? 'أو' : 'or'}</span></div>
-      {import.meta.env.VITE_GOOGLE_OAUTH_ENABLED !== 'false' ? <Button kind="secondary" className="social-sign-in" loading={busy} onClick={() => void signInWithGoogle()}>
+      <Button kind="secondary" className="social-sign-in" loading={busy} onClick={() => void signInWithGoogle()}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
           <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
           <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
@@ -333,7 +333,7 @@ export function App() {
           <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
         </svg>
         {lang === 'ar' ? 'تسجيل الدخول باستخدام Google' : 'Sign in with Google'}
-      </Button> : <Alert kind="info">{text('googleOAuthUnavailable')}</Alert>}
+      </Button>
       <Button kind="secondary" className="social-sign-in" loading={busy} onClick={() => void signInWithLovable()}>
         <LovableMark className="social-provider-mark" />
         {lang === 'ar' ? 'تسجيل الدخول باستخدام Lovable' : 'Sign in with Lovable'}
@@ -361,7 +361,7 @@ export function App() {
     case 'audit': content = <AuditView {...props}/>; break;
     case 'team': content = <TeamView {...props}/>; break;
     case 'messages': content = <MessagesView {...props}/>; break;
-    default: content = <SettingsView {...props} theme={theme} dark={dark} setTheme={(value) => { setTheme(value); if (value === 'newtheme') setDark(true); }} setDark={setDark} setLang={setLang}/>;
+    default: content = <SettingsView {...props} theme={theme} dark={dark} setTheme={setTheme} setDark={setDark} setLang={setLang}/>;
   }
   const syncAgo = (() => { if (!lastSynced) return lang === 'ar' ? 'لم تتم المزامنة بعد' : 'not synced yet'; const sec = Math.round((Date.now() - lastSynced) / 1000); const time = new Date(lastSynced).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); if (sec < 30) return lang === 'ar' ? `آخر تحديث الآن (${time})` : `updated just now (${time})`; const min = Math.round(sec / 60); return lang === 'ar' ? `آخر تحديث منذ ${Math.max(1, min)} د (${time})` : `updated ${Math.max(1, min)} min ago (${time})`; })();
   const networkKind = network === 'online' ? 'success' : network === 'offline' ? 'danger' : network === 'error' ? 'warning' : 'neutral';

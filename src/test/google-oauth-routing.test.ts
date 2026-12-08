@@ -7,6 +7,6 @@ describe('Google OAuth routing', () => {
     expect(usesLovableOAuthBroker('id-preview-123.lovableproject.com')).toBe(true);
     expect(usesLovableOAuthBroker('playpause-system.lovable.app')).toBe(true);
     expect(usesLovableOAuthBroker('turbo-enigma.app.github.dev')).toBe(false);
-    expect(usesLovableOAuthBroker('localhost')).toBe(true);
+    expect(usesLovableOAuthBroker('localhost')).toBe(false);
   });
 });
