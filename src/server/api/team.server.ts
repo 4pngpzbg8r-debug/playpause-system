@@ -145,6 +145,9 @@ const revokeUserRealtime = (_id: string) => {};
 const managementRouter = { get: (p: string, _: unknown, h: LegacyHandler) => register('GET', p, true, h), post: (p: string, _: unknown, h: LegacyHandler) => register('POST', p, true, h), patch: (p: string, _: unknown, h: LegacyHandler) => register('PATCH', p, true, h), delete: (p: string, _: unknown, h: LegacyHandler) => register('DELETE', p, true, h) };
 const roleSchema = z.enum(['management', 'kids_cashier', 'cafe_cashier']);
 const inviteSchema = z.object({ email: z.string().trim().email().max(254), role: roleSchema }).strict();
+export function mayGrantManagementRole(isOwner: boolean, currentRole: Role | null, requestedRole: Role): boolean {
+  return isOwner || requestedRole !== 'management' || currentRole === 'management';
+}
 const localUserSchema = z.object({ username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,32}$/), email: z.string().trim().email().max(254).optional(), password: z.string().min(12).max(128).optional(), displayName: z.string().trim().min(1).max(191), role: roleSchema }).strict();
 const localPasswordSchema = z.object({ password: z.string().min(12).max(128).optional(), newPassword: z.string().min(12).max(128).optional() }).strict().refine(x => Boolean(x.password || x.newPassword));
 const uuidSchema = z.string().uuid();
@@ -160,7 +163,7 @@ managementRouter.post('/api/team/local-users', manager, async (req, res, next) =
   const parsed = localUserSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'invalid_local_user', details: parsed.error.issues.map((issue) => issue.message) });
   const actor = userOf(req);
-  if (parsed.data.role === 'management' && !actor.is_owner) return res.status(403).json({ error: 'owner_required', message: 'Only the PLAYPAUSE owner can create another management account.' });
+  if (!mayGrantManagementRole(actor.is_owner, null, parsed.data.role)) return res.status(403).json({ error: 'owner_required', message: 'Only the PLAYPAUSE owner can create another management account.' });
   let key: string;
   try { key = legacyKey(req); } catch (error: any) { return res.status(error.status || 400).json({ error: error.code || 'idempotency_key_required' }); }
   
@@ -262,6 +265,9 @@ managementRouter.patch('/api/team/users/:id', manager, async (req, res, next) =>
       const rows = await connection.rows('SELECT id,email,display_name,role,active,is_owner,(floor(extract(epoch from updated_at)*1000)::bigint) AS session_version FROM app_users WHERE id=? FOR UPDATE', [id]);
       const target = rows[0]; if (!target) throw Object.assign(new Error('User was not found.'), { status: 404, code: 'user_not_found' });
       if (Number(target.session_version) !== expectedSessionVersion.data) throw Object.assign(new Error('User access changed on another device; refresh before editing.'), { status: 409, code: 'user_version_conflict' });
+      const currentRoles = await connection.rows('SELECT role::text AS role FROM user_roles WHERE user_id=? LIMIT 1 FOR UPDATE', [id]);
+      const currentRole = currentRoles[0]?.role as Role | undefined;
+      if (!mayGrantManagementRole(actor.is_owner, currentRole ?? null, role.data)) throw Object.assign(new Error('Only the PLAYPAUSE owner can promote another account to management.'), { status: 403, code: 'owner_required' });
       const isActive = Boolean(active.data);
       if (Boolean(target.is_owner) && (!isActive || role.data !== 'management')) throw Object.assign(new Error('The PLAYPAUSE owner account cannot be deactivated or demoted.'), { status: 409, code: 'owner_account_protected' });
       if ((target.role !== role.data || Boolean(target.active) !== isActive) && target.role === 'management' && (!isActive || role.data !== 'management')) {
@@ -298,6 +304,7 @@ managementRouter.post('/api/team/invites', manager, async (req, res, next) => {
   const parsed = inviteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'invalid_invitation', details: parsed.error.issues.map((x) => x.message) });
   const email = parsed.data.email.toLowerCase(); const actor = userOf(req); const token = randomBytes(32).toString('base64url');
+  if (!mayGrantManagementRole(actor.is_owner, null, parsed.data.role)) return res.status(403).json({ error: 'owner_required', message: 'Only the PLAYPAUSE owner can invite another management account.' });
   try {
     const result = await withTransaction(async (connection) => {
       await lockAppState(connection);
