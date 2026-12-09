@@ -64,7 +64,9 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [customMessage, setCustomMessage] = useState<Record<string, string>>({});
-  const [historicalTickets, setHistoricalTickets] = useState<any[]>([]);
+  // `data.tickets` is already the full table (the sync job requests
+  // `?status=all`), so history is derived from it instead of re-querying the
+  // API on every refresh.
   const customers = data.customers || [];
   const members = data.memberships?.memberships || [];
   const active = useMemo(() => (data.tickets || []).filter((ticket: any) => ticket.status === 'active'), [data.tickets]);
@@ -100,16 +102,6 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     }, 300);
     return () => { current = false; window.clearTimeout(timer); };
   }, [companions, customerId, duration, lang, membershipId, priceReady, siblings]);
-  useEffect(() => {
-    let current = true;
-    void api<any>('/api/public/kids/tickets?status=all').then((result) => {
-      if (current) setHistoricalTickets(result.tickets || []);
-    }).catch((error: any) => {
-      if (current) notify(error.message || (lang === 'ar' ? 'تعذر تحميل سجل التذاكر.' : 'Could not load ticket history.'), 'warning');
-    });
-    return () => { current = false; };
-  }, [data.tickets, lang, notify]);
-
   const apiAction = async (fn: () => Promise<any>, success: string) => {
     setBusy(true);
     try { const result = await fn(); notify(success, 'success'); setQuote(null); await refresh(); return result; }
@@ -183,15 +175,25 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     setSiblingNames((previous) => Array.from({ length: count }, (_, index) => previous[index] || '')); setQuote(null);
   };
   const ticketNumber = (ticket: any) => ticket.dailyNumber ?? ticket.ticketNumber ?? ticket.code;
+  // Ticket numbers are displayed bare ("#30"), so searching "12" should find
+  // ticket 12 instead of every ticket whose phone happens to contain "12".
+  const buildMatcher = (value: string) => {
+    const query = value.trim().toLocaleLowerCase();
+    if (!query) return () => true;
+    const digits = query.replace(/\D/g, '');
+    const numeric = /^\d+$/.test(query) ? Number(query) : null;
+    return (ticket: any) => {
+      const textMatch = [ticket.childName, ticket.parentName, ticket.parentPhone, ticket.dailyNumber, ticket.ticketNumber, ticket.code, ticket.invoiceNumber, ticket.childAge, ...(ticket.siblingNames || [])]
+        .some((field) => String(field ?? '').toLocaleLowerCase().includes(query));
+      if (textMatch) return true;
+      if (digits.length >= 3 && String(ticket.parentPhone ?? '').replace(/\D/g, '').includes(digits)) return true;
+      return numeric !== null && [ticket.dailyNumber, ticket.ticketNumber, ticket.code].some((field) => Number(field) === numeric);
+    };
+  };
   const matchingActive = useMemo(() => {
-    const query = sessionSearch.trim().toLocaleLowerCase();
-    const phoneQuery = query.replace(/\D/g, '');
+    const matches = buildMatcher(sessionSearch);
     return [...active]
-      .filter((ticket: any) => !query || [
-        ticket.childName, ticket.parentName, ticket.parentPhone, ticket.dailyNumber,
-        ticket.ticketNumber, ticket.code,
-      ].some((value: any) => String(value ?? '').toLocaleLowerCase().includes(query)) ||
-        (phoneQuery.length > 0 && String(ticket.parentPhone ?? '').replace(/\D/g, '').includes(phoneQuery)))
+      .filter(matches)
       .sort((a: any, b: any) => new Date(a.expectedEndAt).getTime() - new Date(b.expectedEndAt).getTime());
   }, [active, sessionSearch]);
   const remainingMs = (ticket: any) => new Date(ticket.expectedEndAt).getTime() - now;
@@ -258,7 +260,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     </article>;
   };
 
-  const recent = [...new Map([...(data.tickets || []), ...historicalTickets].map((ticket: any) => [ticket.id, ticket])).values()]
+  const recent = (data.tickets || [])
     .filter((ticket: any) => ticket.status !== 'active')
     .sort((a: any, b: any) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
   const matchingRecent = recent.filter((ticket: any) => !search.trim() || [ticket.childName, ticket.parentName, ticket.parentPhone, ticket.dailyNumber, ticket.ticketNumber, ticket.code, ticket.invoiceNumber, ...(ticket.siblingNames || [])].some((value: any) => String(value || '').toLowerCase().includes(search.trim().toLowerCase()))).slice(0, 100);
