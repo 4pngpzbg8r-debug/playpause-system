@@ -27,6 +27,7 @@
   min-height: 300px;
   padding: 8px 4px 24px;
   border-bottom: 5px dotted #111;
+  direction: ltr;
   break-inside: avoid;
 }
 
@@ -41,6 +42,7 @@
   justify-items: center;
   padding-bottom: 12px;
   border-bottom: 2px solid #111;
+  direction: ltr;
 }
 
 .ticket-brand img {
@@ -51,7 +53,7 @@
   font-family: Arial, sans-serif;
   font-size: clamp(1.7rem, 5vw, 3rem);
   font-weight: 900;
-  letter-spacing: 0.16em;
+  letter-spacing: 0;
   line-height: 1;
 }
 
@@ -59,7 +61,7 @@
   margin-top: 4px;
   font-family: Arial, sans-serif;
   font-size: 1.15rem;
-  letter-spacing: 0.46em;
+  letter-spacing: 0;
 }
 
 .ticket-fields {
@@ -68,11 +70,13 @@
   align-content: start;
   gap: 9px;
   padding-top: 4px;
+  direction: rtl;
+  text-align: right;
 }
 
 .ticket-fields .receipt-row {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
   font-size: clamp(0.78rem, 2.8vw, 1.08rem);
 }
@@ -109,7 +113,7 @@
   margin-top: 12px;
   font-size: 0.8rem;
   line-height: 1.1;
-  letter-spacing: 0.08em;
+  letter-spacing: 0;
 }
 
 .ticket-terms {
@@ -152,8 +156,16 @@
   padding-bottom: 16px;
 }
 
+.kids-receipt[data-paper="roll"] .ticket-wordmark {
+  font-size: 1.8rem;
+}
+
+.kids-receipt[data-paper="roll"] .ticket-submark {
+  font-size: 1.45rem;
+}
+
 .kids-receipt[data-paper="roll"] .ticket-number strong {
-  font-size: 4rem;
+  font-size: 6.5rem;
 }
 
 .kids-receipt[data-paper="roll"] .ticket-fields .receipt-row {

@@ -15,7 +15,8 @@ function durationLabel(minutes: number, lang: 'ar' | 'en') {
     return `${hours ? `${hours} ساعة` : ''}${remainingMinutes ? ' ونصف' : ''}`;
   }
   if (minutes === 30) return '30 minutes';
-  return `${hours}${remainingMinutes ? ':30' : ''} ${hours === 1 && !remainingMinutes ? 'hour' : 'hours'}`;
+  if (!remainingMinutes) return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  return `${hours} hour${hours === 1 ? '' : 's'} ${remainingMinutes} minutes`;
 }
 function countdownText(ms: number) {
   const totalSeconds = Math.floor(Math.abs(ms) / 1000);
@@ -58,7 +59,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const [checkoutTarget, setCheckoutTarget] = useState<any>(null);
   const [refundTarget, setRefundTarget] = useState<any>(null);
   const [receiptTarget, setReceiptTarget] = useState<any>(null);
-  const [receiptPaper, setReceiptPaper] = useState<ReceiptPaper>('a4');
+  const [receiptPaper, setReceiptPaper] = useState<ReceiptPaper>('roll');
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [customMessage, setCustomMessage] = useState<Record<string, string>>({});
@@ -140,7 +141,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
       }), lang === 'ar' ? 'تم حفظ التذكرة على الخادم.' : 'Ticket saved by the server.');
       if (saved) {
         if (saved.ticket && printWindow) {
-          if (!openReceiptPrint(kidsReceiptMarkup(saved.ticket, lang, receiptPaper), lang === 'ar' ? 'تذكرة PLAYPAUSE للأطفال' : 'PLAYPAUSE Kids Area ticket', printWindow)) {
+          if (!openReceiptPrint(kidsReceiptMarkup(saved.ticket, lang, receiptPaper, graceMinutes), lang === 'ar' ? 'تذكرة PLAYPAUSE للأطفال' : 'PLAYPAUSE Kids Area ticket', printWindow)) {
             printWindow.close();
             notify(lang === 'ar' ? 'تم حفظ التذكرة، لكن تعذر فتح الطباعة. استخدم زر الطباعة في قائمة التذاكر.' : 'Ticket saved, but printing could not start. Use the ticket’s print action in the list.', 'warning');
           }
@@ -201,7 +202,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const messageLink = (ticket: any, body: string) => `https://wa.me/${waNumber(ticket.parentPhone || '')}?text=${encodeURIComponent(body)}`;
   const guardianName = (ticket: any) => ticket.parentName || (lang === 'ar' ? 'ولي الأمر' : 'Guardian');
   const printTicket = (ticket: any) => {
-    const markup = kidsReceiptMarkup(ticket, lang, receiptPaper);
+    const markup = kidsReceiptMarkup(ticket, lang, receiptPaper, graceMinutes);
     if (!openReceiptPrint(markup, lang === 'ar' ? 'تذكرة PLAYPAUSE للأطفال' : 'PLAYPAUSE Kids Area ticket')) notify(lang === 'ar' ? 'يرجى السماح بفتح نافذة الطباعة.' : 'Allow the ticket print window to open, then try again.', 'warning');
   };
 
@@ -212,17 +213,17 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     const freeGraceLeft = Math.max(0, graceMinutes * 60_000 - Math.max(0, -remaining));
     const tone = ticketTone(ticket);
     return <article key={ticket.id} className={`ticket-item ticket-${tone}`}>
-      <div className="ticket-summary">
+      <Button kind="quiet" className="ticket-summary ticket-open-summary" disabled={busy} onClick={() => setReceiptTarget(ticket)} aria-label={lang === 'ar' ? `فتح تذكرة ${ticket.childName} رقم ${number}` : `Open ticket ${number} for ${ticket.childName}`}>
         <div className="ticket-avatar"><Baby size={20}/></div>
         <div className="ticket-main"><div className="ticket-title"><strong>{ticket.childName}</strong><Badge kind="info">#{number}</Badge>{ticket.siblingNames?.length > 0 && <Badge kind="neutral">+{ticket.siblingNames.length}</Badge>}</div>
           <span>{guardianName(ticket)} {phoneNumber ? `· ${phoneNumber}` : ''}</span>
           {ticket.siblingNames?.length > 0 && <small>{lang === 'ar' ? 'الأشقاء' : 'Siblings'}: {ticket.siblingNames.join('، ')}</small>}
           {ticket.childAge != null && <small>{lang === 'ar' ? 'العمر' : 'Age'}: {ticket.childAge}</small>}
-          <small>{text('expectedEnd')}: {formatDate(ticket.expectedEndAt, lang)} · {ticket.durationMinutes} {text('minute')}</small>
+          <small>{text('expectedEnd')}: {formatDate(ticket.expectedEndAt, lang)} · {durationLabel(ticket.durationMinutes, lang)}</small>
         </div>
         <div className="ticket-status-clock"><Clock3 size={16}/><strong>{statusTextFor(ticket)}</strong><small>{ticket.overtimeBilledIntervals ? `${lang === 'ar' ? 'فترات إضافية مسجلة' : 'overtime intervals billed'}: ${ticket.overtimeBilledIntervals}` : tone === 'expired' ? `${lang === 'ar' ? 'المهلة المجانية' : 'Free grace'}: ${countdownText(freeGraceLeft)}` : (lang === 'ar' ? 'الوقت المتبقي' : 'Remaining time')}</small></div>
         <div className="ticket-money"><strong>{fmt(ticket.totalMinor)}</strong><small>{text('paid')}: {fmt(ticket.paidMinor)} · {text('due')}: {fmt(Math.max(0, ticket.totalMinor - ticket.paidMinor))}</small></div>
-      </div>
+      </Button>
       <div className="ticket-controls">
         <Button kind="quiet" disabled={busy} onClick={() => setReceiptTarget(ticket)}><Printer size={15}/>{lang === 'ar' ? 'معاينة التذكرة' : 'Ticket receipt'}</Button>
         <div className="extend-control"><Input aria-label={text('extend')} type="number" min="30" max="1440" step="30" value={extendBy[ticket.id] || '30'} onChange={(event) => setExtendBy((previous) => ({ ...previous, [ticket.id]: event.target.value }))}/><span>{text('minute')}</span><Button kind="secondary" disabled={busy} onClick={() => void extend(ticket)}>{text('extend')}</Button></div>
@@ -279,6 +280,6 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
 
     {checkoutTarget && <div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="kids-checkout-title"><SectionTitle>{lang === 'ar' ? 'تأكيد إنهاء التذكرة' : 'Confirm ticket checkout'}</SectionTitle><h2 id="kids-checkout-title">{checkoutTarget.childName} · #{ticketNumber(checkoutTarget)}</h2><p>{text('due')}: <strong>{fmt(Math.max(0, checkoutTarget.totalMinor - checkoutTarget.paidMinor))}</strong></p><Field label={text('paymentMethod')}><Select value={method} onChange={(event) => setMethod(event.target.value)}>{methods.map((value) => <option key={value} value={value}>{text(value)}</option>)}</Select></Field><div className="form-actions"><Button kind="secondary" type="button" onClick={() => setCheckoutTarget(null)}>{text('cancel')}</Button><Button kind="success" loading={busy} onClick={() => void checkout()}>{text('checkout')}</Button></div></section></div>}
     {refundTarget && <div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="kids-refund-title"><SectionTitle>{text('refund')}</SectionTitle><h2 id="kids-refund-title">{refundTarget.childName} · #{ticketNumber(refundTarget)}</h2><form className="stack" onSubmit={(event) => void refund(event)}><Field label={lang === 'ar' ? 'قيمة الاسترداد' : 'Refund amount'}><Input type="number" min="0.01" max={moneyMajorString(refundTarget.paidMinor, refundTarget.currency)} step="0.01" value={refundAmount} onChange={(event) => setRefundAmount(event.target.value)} required/></Field><Field label={text('reason')}><Input value={refundReason} onChange={(event) => setRefundReason(event.target.value)} maxLength={500} required/></Field><Field label={text('paymentMethod')}><Select value={method} onChange={(event) => setMethod(event.target.value)}>{methods.map((value) => <option key={value} value={value}>{text(value)}</option>)}</Select></Field><div className="form-actions"><Button type="button" kind="secondary" onClick={() => setRefundTarget(null)}>{text('cancel')}</Button><Button type="submit" kind="danger" loading={busy}>{text('refund')}</Button></div></form></section></div>}
-    {receiptTarget && <div className="modal-backdrop" role="presentation"><section className="modal-card receipt-modal" role="dialog" aria-modal="true" aria-labelledby="kids-receipt-title"><SectionTitle>{lang === 'ar' ? 'معاينة تذكرة منطقة الأطفال' : 'Kids Area ticket preview'}</SectionTitle><h2 id="kids-receipt-title">#{ticketNumber(receiptTarget)} · {receiptTarget.childName}</h2><Field label={lang === 'ar' ? 'مقاس الورق' : 'Paper size'}><Select value={receiptPaper} onChange={(event) => setReceiptPaper(event.target.value as ReceiptPaper)}><option value="a4">A4</option><option value="roll">{lang === 'ar' ? 'رول حراري 71.7 × 217 مم' : '71.7 × 217 mm receipt roll'}</option></Select></Field><div className="receipt-preview-stage" dangerouslySetInnerHTML={{ __html: kidsReceiptMarkup(receiptTarget, lang, receiptPaper) }}/><div className="form-actions"><Button kind="secondary" onClick={() => setReceiptTarget(null)}>{text('cancel')}</Button><Button onClick={() => printTicket(receiptTarget)}><Printer size={15}/>{lang === 'ar' ? 'طباعة / حفظ PDF' : 'Print / Save as PDF'}</Button></div></section></div>}
+    {receiptTarget && <div className="modal-backdrop" role="presentation"><section className="modal-card receipt-modal" role="dialog" aria-modal="true" aria-labelledby="kids-receipt-title"><SectionTitle>{lang === 'ar' ? 'معاينة تذكرة منطقة الأطفال' : 'Kids Area ticket preview'}</SectionTitle><h2 id="kids-receipt-title">#{ticketNumber(receiptTarget)} · {receiptTarget.childName}</h2><Field label={lang === 'ar' ? 'مقاس الورق' : 'Paper size'}><Select value={receiptPaper} onChange={(event) => setReceiptPaper(event.target.value as ReceiptPaper)}><option value="a4">A4</option><option value="roll">{lang === 'ar' ? 'رول حراري 71.7 × 217 مم' : '71.7 × 217 mm receipt roll'}</option></Select></Field><div className="receipt-preview-stage" dangerouslySetInnerHTML={{ __html: kidsReceiptMarkup(receiptTarget, lang, receiptPaper, graceMinutes) }}/><div className="form-actions"><Button kind="secondary" onClick={() => setReceiptTarget(null)}>{text('cancel')}</Button><Button onClick={() => printTicket(receiptTarget)}><Printer size={15}/>{lang === 'ar' ? 'طباعة / حفظ PDF' : 'Print / Save as PDF'}</Button></div></section></div>}
   </div>;
 }
