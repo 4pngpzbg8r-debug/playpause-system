@@ -117,10 +117,17 @@ export async function extractMenuDocument(bytes: Uint8Array, plainText: boolean,
   }
   const pages = pageTexts.length ? pageTexts : source.split('\f');
   if (pages.length > 40) throw new Error('PDF page count must be between 1 and 40.');
+  const unreadablePages = pages.flatMap((page, index) => page.trim().length < 18 ? [index + 1] : []);
+  // A raster/scanned PDF has pages but no text layer at all. Distinguishing this
+  // from a genuine parse failure lets the UI tell the operator to paste the
+  // menu text instead of retrying an import that can never succeed (OCR is not
+  // available in the Worker runtime).
+  const imageOnly = pages.length > 0 && pages.every((page) => page.trim().length < 18);
   return {
     text: pages.join('\n\n'),
     pageCount: pages.length,
-    unreadablePages: pages.flatMap((page, index) => page.trim().length < 18 ? [index + 1] : []),
+    unreadablePages,
+    imageOnly,
     ocrUsed: false,
     ocrAvailable: false,
     textExtractor: plainText ? 'utf8-text' : text?.trim() ? 'pre-extracted-text' : 'pdf-parse',

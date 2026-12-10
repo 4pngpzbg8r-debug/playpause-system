@@ -267,10 +267,16 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const activePaid = active.reduce((sum: number, ticket: any) => sum + Number(ticket.paidMinor || 0), 0);
   const activeDue = active.reduce((sum: number, ticket: any) => sum + Math.max(0, Number(ticket.totalMinor || 0) - Number(ticket.paidMinor || 0)), 0);
 
+  // Escape closes the top-most modal; previously only the details modal
+  // responded, leaving checkout/refund/receipt dialogs keyboard-trapped.
   useEffect(() => {
-    if (!selectedTicket || checkoutTarget || refundTarget || receiptTarget) return;
+    if (!selectedTicket && !checkoutTarget && !refundTarget && !receiptTarget) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectedTicket(null);
+      if (event.key !== 'Escape') return;
+      if (receiptTarget) setReceiptTarget(null);
+      else if (refundTarget) setRefundTarget(null);
+      else if (checkoutTarget) setCheckoutTarget(null);
+      else setSelectedTicket(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -301,7 +307,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     <Card className="ticket-list-card current-sessions-card">
       <SectionTitle extra={<Button kind="quiet" onClick={() => void refresh()}>{text('refresh')}</Button>}>{lang === 'ar' ? 'الجلسات الحالية' : 'Current sessions'}</SectionTitle>
       <div className="session-insights">
-        <div className="session-insight"><small>{lang === 'ar' ? 'التذاكر / السعة' : 'Tickets / capacity'}</small><strong>{active.length} <span>/ 75</span></strong><div className="capacity-track"><span style={{ width: `${Math.min(100, active.length / 75 * 100)}%` }}/></div></div>
+        <div className="session-insight"><small>{lang === 'ar' ? 'التذاكر النشطة' : 'Active tickets'}</small><strong>{active.length}</strong><small>{lang === 'ar' ? 'جلسات مفتوحة الآن' : 'open sessions now'}</small></div>
         <div className="session-insight"><small>{lang === 'ar' ? 'المقبوض في الجلسات' : 'Collected in sessions'}</small><strong>{fmt(activePaid)}</strong></div>
         <div className="session-insight"><small>{lang === 'ar' ? 'المتبقي للتحصيل' : 'Outstanding balance'}</small><strong>{fmt(activeDue)}</strong></div>
         <div className="session-insight session-insight-overdue"><small>{lang === 'ar' ? 'تجاوزت الوقت' : 'Exceeded time'}</small><strong>{overdue.length}</strong></div>

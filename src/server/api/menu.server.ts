@@ -222,7 +222,7 @@ register.post('/api/menu/imports', manager, async (req, res, next) => {
       const data = { name: item.name, nameAr: item.name_ar, category: item.category, categoryAr: item.category_ar, description: item.description, priceMinor: Number(item.price_minor), currency: item.currency, variants: fromJson(item.variants_json, []), addons: fromJson(item.addons_json, []), existingItem: true, warningsAcknowledged: false };
       staged.push({ id: randomUUID(), extracted: data, action: 'review', matchId: String(item.id), confidence: 0, warnings: ['not_seen_in_uploaded_menu_possible_removal_review_optional_deactivation'] });
     }
-    const summary = { pageCount: extracted?.pageCount || 0, candidateCount: textCandidates.length, pricedCandidates: textCandidates.filter((x) => x.priceMinor !== null).length, uncertainCandidates: textCandidates.filter((x) => x.warnings.length > 0 || x.priceMinor === null).length, possibleRemovals: staged.filter((x) => x.warnings.includes('not_seen_in_uploaded_menu_possible_removal_review_optional_deactivation')).length, unreadablePages: extracted?.unreadablePages || [], ocrUsed: Boolean(extracted?.ocrUsed), ocrAvailable: Boolean(extracted?.ocrAvailable), textExtractor: extracted?.textExtractor || null, parser: 'text-extraction-conservative-v1', parseError: parseError ? 'PDF could not be safely parsed' : null };
+    const summary = { pageCount: extracted?.pageCount || 0, candidateCount: textCandidates.length, pricedCandidates: textCandidates.filter((x) => x.priceMinor !== null).length, uncertainCandidates: textCandidates.filter((x) => x.warnings.length > 0 || x.priceMinor === null).length, possibleRemovals: staged.filter((x) => x.warnings.includes('not_seen_in_uploaded_menu_possible_removal_review_optional_deactivation')).length, unreadablePages: extracted?.unreadablePages || [], imageOnly: Boolean(extracted?.imageOnly), ocrUsed: Boolean(extracted?.ocrUsed), ocrAvailable: Boolean(extracted?.ocrAvailable), textExtractor: extracted?.textExtractor || null, parser: 'text-extraction-conservative-v1', parseError: parseError ? 'PDF could not be safely parsed' : null };
     const result = await withTransaction(async (connection) => {
       await lockAppState(connection);
       const duplicate = await findIdempotent<any>(connection, key, actor.id, 'menu.import.create');
@@ -238,7 +238,13 @@ register.post('/api/menu/imports', manager, async (req, res, next) => {
       return { response, event };
     });
     if (result.event) publishCommittedEvent(result.event);
-    if (result.response.import.status === 'failed') return res.status(422).json({ error: 'menu_pdf_unparseable', import: result.response.import });
+    if (result.response.import.status === 'failed') {
+      const summary = result.response.import.summary as any;
+      const message = summary?.imageOnly
+        ? 'This PDF is a scan with no text layer, so no item names or prices can be read. Upload a text-based PDF, or paste the menu text instead.'
+        : 'No menu items could be read from this file. Check that it is a menu with prices, or paste the menu text instead.';
+      return res.status(422).json({ error: summary?.imageOnly ? 'menu_pdf_no_text_layer' : 'menu_pdf_unparseable', message, import: result.response.import });
+    }
     return res.status(201).json(result.response);
   } catch (error: any) { if (error?.status) return res.status(error.status).json({ error: error.code, message: error.message }); return next(error); }
 });

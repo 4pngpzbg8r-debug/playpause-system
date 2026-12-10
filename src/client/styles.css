@@ -30,7 +30,7 @@ html[data-theme="newtheme"] body { background-image:radial-gradient(ellipse at 8
 .splash img { width:90px; height:90px; object-fit:contain; border-radius:26px; box-shadow:var(--shadow); }
 .loading-orbit { width:25px;height:25px;border-radius:50%;border:3px solid var(--border);border-top-color:var(--primary);animation:spin .8s linear infinite; }
 .auth-page { position:relative; overflow:hidden; background:#111722; isolation:isolate; }
-.auth-backdrop { position:absolute; z-index:-1; inset:0; background:linear-gradient(90deg,rgba(10,13,20,.93),rgba(10,13,20,.48)),url("/__l5e/assets-v1/fac55035-db85-4a52-bc40-6b0b3f544b91/playpause-login-wallpaper.jpg") center/cover no-repeat; opacity:.96; }
+.auth-backdrop { position:absolute; z-index:-1; inset:0; background:linear-gradient(90deg,rgba(10,13,20,.93),rgba(10,13,20,.48)),url("/assets/playpause-login-wallpaper.jpg") center/cover no-repeat; opacity:.96; }
 .auth-card { width:min(100%,470px); padding:clamp(24px,4.5vw,40px); border:1px solid rgba(255,255,255,.55); border-radius:32px; background:rgba(255,255,255,.6); box-shadow:0 34px 90px rgba(10,6,2,.45); color:#221c17; backdrop-filter:blur(20px) saturate(150%); }
 .auth-logo { display:block;width:96px;height:auto;margin:0 auto 10px;object-fit:contain;border-radius:18px;filter:drop-shadow(0 8px 18px rgba(20,10,0,.28)); }
 .eyebrow,.topbar-kicker { color:var(--muted-2); font-size:.68rem; font-weight:800; letter-spacing:.15em; }

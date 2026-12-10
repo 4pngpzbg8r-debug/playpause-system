@@ -54,10 +54,25 @@ export function InventoryView({data,lang,text,refresh,notify}:ViewProps){
   </div>;
 }
 
+// The report endpoint needs explicit from/to dates. Falling back to the
+// configured business timezone keeps the page usable when the initial
+// bootstrap report has not arrived (or failed) yet, instead of showing an
+// empty screen that never re-queries.
+function todayInZone(timezone: string) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const value = (name: string) => parts.find((part) => part.type === name)?.value || '';
+    const date = `${value('year')}-${value('month')}-${value('day')}`;
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10);
+  } catch { return new Date().toISOString().slice(0, 10); }
+}
+
 export function ReportsView({data,lang,text,refresh,notify}:ViewProps){
+  const timezone = data.report?.timezone || data.bootstrap?.pricing?.timezone || 'Africa/Cairo';
+  const fallbackDate = todayInZone(timezone);
   const [report,setReport]=useState<any>(data.report||null);
-  const [from,setFrom]=useState<string>(data.report?.from||data.report?.date||'');
-  const [to,setTo]=useState<string>(data.report?.to||data.report?.date||'');
+  const [from,setFrom]=useState<string>(data.report?.from||data.report?.date||fallbackDate);
+  const [to,setTo]=useState<string>(data.report?.to||data.report?.date||fallbackDate);
   const [division,setDivision]=useState('all');
   const [loading,setLoading]=useState(false);
   const [loadError,setLoadError]=useState('');
