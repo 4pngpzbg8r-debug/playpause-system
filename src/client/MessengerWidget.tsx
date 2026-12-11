@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { MessageCircle, Send, Users, X } from 'lucide-react';
+import { Send, Users, X } from 'lucide-react';
 import { api, idempotencyKey } from './api.js';
 import { Badge, Button, EmptyState, Field, Select, Textarea, formatDate } from './components.js';
 import type { ViewProps } from './types.js';
 
 const txt = (lang: string, en: string, ar: string) => lang === 'ar' ? ar : en;
+const communicationIcon = new URL('../images/Chat Icon.png', import.meta.url).href;
 type Recipient = { id: string; name: string; role: string };
 
 export function MessengerWidget({ user, data, lang, text, refresh, notify }: ViewProps) {
@@ -67,6 +68,6 @@ export function MessengerWidget({ user, data, lang, text, refresh, notify }: Vie
       <div ref={listRef} className="messenger-message-list" aria-live="polite">{visible.length === 0 ? <EmptyState title={txt(lang, 'No messages yet', 'لا توجد رسائل بعد')} detail={channel === 'direct' && !selectedRecipient ? txt(lang, 'Choose an authorized staff member.', 'اختر موظفاً مصرحاً به.') : txt(lang, 'Your saved conversation will appear here.', 'ستظهر المحادثة المحفوظة هنا.')}/> : visible.map((message: any) => <article key={message.id} className={`messenger-message ${message.senderId === user.id ? 'mine' : 'theirs'}`}><div className="messenger-message-meta"><b>{message.senderName || txt(lang, 'Staff', 'فريق العمل')}</b><time>{formatDate(message.createdAt, lang)}</time></div><p>{message.body}</p>{channel === 'direct' && message.senderId === user.id && <small className="read-receipt">{message.readAt ? txt(lang, 'Read', 'مقروءة') : txt(lang, 'Sent', 'مرسلة')}</small>}</article>)}</div>
       <form className="messenger-compose" onSubmit={(event) => void send(event)}><Field label={txt(lang, 'Write a message', 'اكتب رسالة')}><Textarea value={body} onChange={(event) => setBody(event.target.value)} rows={2} maxLength={2000} placeholder={txt(lang, 'Write a message for this audience…', 'اكتب رسالة لهذا الجمهور…')} required/></Field><Button type="submit" disabled={busy || !body.trim() || (channel === 'direct' && !recipientId)} loading={busy}><Send size={15}/>{text('sendMessage')}</Button></form>
     </section>}
-    <button type="button" className={`floating-messenger-button ${open ? 'open' : ''}`} onClick={() => setOpen((current) => !current)} aria-label={text('messages')} aria-expanded={open} title={text('messages')}><MessageCircle size={22}/><span>{open ? txt(lang, 'Close', 'إغلاق') : text('messages')}</span>{unreadCount > 0 && <i className="messenger-unread">{Math.min(unreadCount, 99)}</i>}</button>
+    <button type="button" className={`floating-messenger-button ${open ? 'open' : ''}`} onClick={() => setOpen((current) => !current)} aria-label={text('messages')} aria-expanded={open} title={text('messages')}><img src={communicationIcon} alt="" /><span>{open ? txt(lang, 'Close', 'إغلاق') : text('messages')}</span>{unreadCount > 0 && <i className="messenger-unread">{Math.min(unreadCount, 99)}</i>}</button>
   </div>;
 }

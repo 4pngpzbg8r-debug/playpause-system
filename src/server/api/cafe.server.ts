@@ -254,6 +254,8 @@ const cafeChargeSettingsSchema = z.object({
   servicePercent: z.number().min(0).max(100).multipleOf(0.01),
   vatEnabled: z.boolean(),
   vatPercent: z.number().min(0).max(100).multipleOf(0.01),
+  kidsVatEnabled: z.boolean(),
+  kidsVatPercent: z.number().min(0).max(100).multipleOf(0.01),
 }).strict();
 
 function chargeSettingsView(row: RowDataPacket) {
@@ -262,13 +264,15 @@ function chargeSettingsView(row: RowDataPacket) {
     servicePercent: Number(row.cafe_service_percent),
     vatEnabled: Boolean(row.cafe_vat_enabled),
     vatPercent: Number(row.cafe_vat_percent),
+    kidsVatEnabled: Boolean(row.kids_vat_enabled),
+    kidsVatPercent: Number(row.kids_vat_percent),
     version: Number(row.cafe_charges_version),
   };
 }
 
 async function getCafeChargeSettings(connection: PoolConnection): Promise<CafeChargeConfig & { version: number }> {
   const [settings] = await connection.execute<RowDataPacket[]>(
-    'SELECT cafe_service_enabled,cafe_service_percent,cafe_vat_enabled,cafe_vat_percent,cafe_charges_version FROM pricing_config WHERE id=1',
+    'SELECT cafe_service_enabled,cafe_service_percent,cafe_vat_enabled,cafe_vat_percent,kids_vat_enabled,kids_vat_percent,cafe_charges_version FROM pricing_config WHERE id=1',
   );
   if (!settings[0]) throw new Error('Café charge configuration is missing; apply the latest database migration.');
   return chargeSettingsView(settings[0]);
@@ -294,16 +298,16 @@ cafeRouter.patch('/api/cafe/charges', manager, async (req, res, next) => {
       const duplicate = await findIdempotent<any>(connection, key, actor.id, 'cafe.charges.update');
       if (duplicate) return { response: duplicate, event: null };
       const [settings] = await connection.execute<RowDataPacket[]>(
-        'SELECT cafe_service_enabled,cafe_service_percent,cafe_vat_enabled,cafe_vat_percent,cafe_charges_version FROM pricing_config WHERE id=1 FOR UPDATE',
+        'SELECT cafe_service_enabled,cafe_service_percent,cafe_vat_enabled,cafe_vat_percent,kids_vat_enabled,kids_vat_percent,cafe_charges_version FROM pricing_config WHERE id=1 FOR UPDATE',
       );
       if (!settings[0]) throw new Error('Café charge configuration is missing; apply the latest database migration.');
       const before = chargeSettingsView(settings[0]);
       if (before.version !== parsed.data.expectedVersion) throw Object.assign(new Error('Café charge settings changed on another device; reload before saving.'), { status: 409, code: 'cafe_charge_version_conflict' });
       await connection.execute(
-        'UPDATE pricing_config SET cafe_service_enabled=?,cafe_service_percent=?,cafe_vat_enabled=?,cafe_vat_percent=?,cafe_charges_version=cafe_charges_version+1 WHERE id=1',
-        [parsed.data.serviceEnabled, parsed.data.servicePercent, parsed.data.vatEnabled, parsed.data.vatPercent],
+        'UPDATE pricing_config SET cafe_service_enabled=?,cafe_service_percent=?,cafe_vat_enabled=?,cafe_vat_percent=?,kids_vat_enabled=?,kids_vat_percent=?,cafe_charges_version=cafe_charges_version+1 WHERE id=1',
+        [parsed.data.serviceEnabled, parsed.data.servicePercent, parsed.data.vatEnabled, parsed.data.vatPercent, parsed.data.kidsVatEnabled, parsed.data.kidsVatPercent],
       );
-      const charges = { serviceEnabled: parsed.data.serviceEnabled, servicePercent: parsed.data.servicePercent, vatEnabled: parsed.data.vatEnabled, vatPercent: parsed.data.vatPercent, version: before.version + 1 };
+      const charges = { serviceEnabled: parsed.data.serviceEnabled, servicePercent: parsed.data.servicePercent, vatEnabled: parsed.data.vatEnabled, vatPercent: parsed.data.vatPercent, kidsVatEnabled: parsed.data.kidsVatEnabled, kidsVatPercent: parsed.data.kidsVatPercent, version: before.version + 1 };
       const response = { charges };
       const event = await writeEvent(connection, actor.id, 'cafe_settings', 'charges', 'updated', charges, ['management', 'cafe_cashier']);
       await writeAudit(connection, actor.id, 'cafe.charges_updated', 'pricing_config', '1', before, charges);

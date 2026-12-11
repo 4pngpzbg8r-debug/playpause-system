@@ -165,7 +165,7 @@ export function MessagesView({user,data,lang,text,refresh,notify}:ViewProps){
 }
 
 export function SettingsView({user,data,lang,text,refresh,notify,theme,dark,setTheme,setDark,setLang}:ViewProps&{theme:Theme;dark:boolean;setTheme:(value:Theme)=>void;setDark:(value:boolean)=>void;setLang:(value:Language)=>void}){
-  const [cafeCharges,setCafeCharges]=useState<{serviceEnabled:boolean;servicePercent:number|string;vatEnabled:boolean;vatPercent:number|string;version:number}|null>(null);
+  const [cafeCharges,setCafeCharges]=useState<{serviceEnabled:boolean;servicePercent:number|string;vatEnabled:boolean;vatPercent:number|string;kidsVatEnabled:boolean;kidsVatPercent:number|string;version:number}|null>(null);
   const [chargesBusy,setChargesBusy]=useState(false);
   const [chargesLoadError,setChargesLoadError]=useState('');
   useEffect(()=>{
@@ -179,7 +179,7 @@ export function SettingsView({user,data,lang,text,refresh,notify,theme,dark,setT
     if(!cafeCharges)return;
     setChargesBusy(true);
     try{
-      const result=await api<any>('/api/public/cafe/charges',{method:'PATCH',headers:{'Idempotency-Key':idempotencyKey()},body:JSON.stringify({expectedVersion:cafeCharges.version,serviceEnabled:cafeCharges.serviceEnabled,servicePercent:Number(cafeCharges.servicePercent),vatEnabled:cafeCharges.vatEnabled,vatPercent:Number(cafeCharges.vatPercent)})});
+      const result=await api<any>('/api/public/cafe/charges',{method:'PATCH',headers:{'Idempotency-Key':idempotencyKey()},body:JSON.stringify({expectedVersion:cafeCharges.version,serviceEnabled:cafeCharges.serviceEnabled,servicePercent:Number(cafeCharges.servicePercent),vatEnabled:cafeCharges.vatEnabled,vatPercent:Number(cafeCharges.vatPercent),kidsVatEnabled:cafeCharges.kidsVatEnabled,kidsVatPercent:Number(cafeCharges.kidsVatPercent)})});
       setCafeCharges(result.charges);
       setChargesLoadError('');
       notify(lang==='ar'?'تم حفظ إعدادات رسوم المقهى.':'Café charge settings saved.','success');
@@ -193,6 +193,8 @@ export function SettingsView({user,data,lang,text,refresh,notify,theme,dark,setT
       <Field label={lang==='ar'?'نسبة رسوم الخدمة %':'Service charge rate %'}><Input type="number" min="0" max="100" step="0.01" value={cafeCharges.servicePercent} onChange={(event)=>setCafeCharges((current)=>current?{...current,servicePercent:event.target.value}:current)}/></Field>
       <div className="settings-row"><div><b>{lang==='ar'?'ضريبة القيمة المضافة':'Value-added tax (VAT)'}</b><small>{lang==='ar'?'النسبة المقترحة 14٪':'Suggested rate: 14%'}</small></div><label className="toggle-control"><input type="checkbox" checked={cafeCharges.vatEnabled} onChange={(event)=>setCafeCharges((current)=>current?{...current,vatEnabled:event.target.checked}:current)}/><span>{cafeCharges.vatEnabled?(lang==='ar'?'مفعل':'On'):(lang==='ar'?'متوقف':'Off')}</span></label></div>
       <Field label={lang==='ar'?'نسبة ضريبة القيمة المضافة %':'VAT rate %'}><Input type="number" min="0" max="100" step="0.01" value={cafeCharges.vatPercent} onChange={(event)=>setCafeCharges((current)=>current?{...current,vatPercent:event.target.value}:current)}/></Field>
+      <div className="settings-row"><div><b>{lang==='ar'?'ضريبة القيمة المضافة لمنطقة الأطفال':'Kids Area VAT'}</b><small>{lang==='ar'?'تطبق على التذاكر الجديدة فقط':'Applied to new tickets only'}</small></div><label className="toggle-control"><input type="checkbox" checked={cafeCharges.kidsVatEnabled} onChange={(event)=>setCafeCharges((current)=>current?{...current,kidsVatEnabled:event.target.checked}:current)}/><span>{cafeCharges.kidsVatEnabled?(lang==='ar'?'مفعل':'On'):(lang==='ar'?'متوقف':'Off')}</span></label></div>
+      <Field label={lang==='ar'?'نسبة ضريبة منطقة الأطفال %':'Kids Area VAT rate %'}><Input type="number" min="0" max="100" step="0.01" value={cafeCharges.kidsVatPercent} onChange={(event)=>setCafeCharges((current)=>current?{...current,kidsVatPercent:event.target.value}:current)}/></Field>
       <Button type="submit" loading={chargesBusy} disabled={chargesBusy}>{lang==='ar'?'حفظ إعدادات الرسوم':'Save charge settings'}</Button>
     </form>:chargesLoadError?<Alert kind="error">{chargesLoadError}</Alert>:<div role="status">{lang==='ar'?'جارٍ تحميل الإعدادات…':'Loading charge settings…'}</div>}</Card>}
     <Card><SectionTitle>{lang==='ar'?'الحساب والجلسة':'Account and session'}</SectionTitle><div className="settings-account"><span className="avatar">{(user.name||user.username||'?').slice(0,1).toUpperCase()}</span><div><b>{user.name}</b><span>{user.email||user.username||'—'}</span><Badge kind="info">{text(user.role)}</Badge></div></div><Alert kind="info">{lang==='ar'?'الخادم يفرض صلاحيات المستخدم ويستقبل البيانات من قاعدة البيانات المركزية. لا تحفظ بيانات مالية حساسة في التخزين المحلي.':'The server enforces your role and serves business records from the central database. Sensitive financial data is not stored in browser local storage.'}</Alert></Card><LocalAccountPanel mode="self" user={user} data={data} lang={lang} text={text} refresh={refresh} notify={notify}/></div>;

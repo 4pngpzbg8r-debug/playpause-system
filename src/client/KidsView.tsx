@@ -14,8 +14,9 @@ function durationLabel(minutes: number, lang: 'ar' | 'en') {
     if (minutes === 30) return 'نصف ساعة';
     return `${hours ? `${hours} ساعة` : ''}${remainingMinutes ? ' ونصف' : ''}`;
   }
-  if (minutes === 30) return '30 minutes';
-  return `${hours}${remainingMinutes ? ':30' : ''} ${hours === 1 && !remainingMinutes ? 'hour' : 'hours'}`;
+  if (minutes === 30) return '½ Hour';
+  if (remainingMinutes === 30) return `${hours}½ Hours`;
+  return `${hours} ${hours === 1 ? 'Hour' : 'Hours'}`;
 }
 function countdownText(ms: number) {
   const totalSeconds = Math.floor(Math.abs(ms) / 1000);
@@ -57,6 +58,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const [search, setSearch] = useState('');
   const [sessionSearch, setSessionSearch] = useState('');
   const [selectedTicket, setSelectedTicket] = useState<any>(null);
+  const [ticketNotes, setTicketNotes] = useState('');
   const [checkoutTarget, setCheckoutTarget] = useState<any>(null);
   const [refundTarget, setRefundTarget] = useState<any>(null);
   const [receiptTarget, setReceiptTarget] = useState<any>(null);
@@ -194,7 +196,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     const matches = buildMatcher(sessionSearch);
     return [...active]
       .filter(matches)
-      .sort((a: any, b: any) => new Date(a.expectedEndAt).getTime() - new Date(b.expectedEndAt).getTime());
+      .sort((a: any, b: any) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
   }, [active, sessionSearch]);
   const remainingMs = (ticket: any) => new Date(ticket.expectedEndAt).getTime() - now;
   const clockTime = (value: string | Date | null | undefined) => {
@@ -228,6 +230,22 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     const markup = kidsReceiptMarkup(ticket, lang, receiptPaper);
     if (!openReceiptPrint(markup, lang === 'ar' ? 'تذكرة PLAYPAUSE للأطفال' : 'PLAYPAUSE Kids Area ticket')) notify(lang === 'ar' ? 'يرجى السماح بفتح نافذة الطباعة.' : 'Allow the ticket print window to open, then try again.', 'warning');
   };
+  const openTicketDetails = (ticket: any) => {
+    setSelectedTicket(ticket);
+    setTicketNotes(String(ticket.notes || ''));
+  };
+  const saveTicketNotes = async () => {
+    if (!selectedTicket) return;
+    const saved = await apiAction(() => api(`/api/public/kids/tickets/${selectedTicket.id}/notes`, {
+      method: 'PATCH',
+      headers: { 'Idempotency-Key': idempotencyKey() },
+      body: JSON.stringify({ notes: ticketNotes }),
+    }), lang === 'ar' ? 'تم حفظ ملاحظات التذكرة.' : 'Ticket notes saved.');
+    if (saved) {
+      setSelectedTicket({ ...selectedTicket, notes: ticketNotes });
+      await refresh();
+    }
+  };
 
   const renderTicket = (ticket: any, interactiveSummary = true) => {
     const remaining = remainingMs(ticket); const phoneNumber = String(ticket.parentPhone || ''); const number = ticketNumber(ticket);
@@ -249,7 +267,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
       </div>
       <div className="ticket-controls">
         <Button kind="quiet" disabled={busy} onClick={() => setReceiptTarget(ticket)}><Printer size={15}/>{lang === 'ar' ? 'معاينة التذكرة' : 'Ticket receipt'}</Button>
-        <div className="extend-control"><Input aria-label={text('extend')} type="number" min="30" max="1440" step="30" value={extendBy[ticket.id] || '30'} onChange={(event) => setExtendBy((previous) => ({ ...previous, [ticket.id]: event.target.value }))}/><span>{text('minute')}</span><Button kind="secondary" disabled={busy} onClick={() => void extend(ticket)}>{text('extend')}</Button></div>
+        <div className="extend-control"><Select aria-label={text('extend')} value={extendBy[ticket.id] || '30'} onChange={(event) => setExtendBy((previous) => ({ ...previous, [ticket.id]: event.target.value }))}>{durationOptions.slice(0, 48).map((minutes) => <option key={minutes} value={minutes}>{durationLabel(minutes, lang)}</option>)}</Select><Button kind="secondary" disabled={busy} onClick={() => void extend(ticket)}>{text('extend')}</Button></div>
         <Button kind="success" disabled={busy} onClick={() => setCheckoutTarget(ticket)}>{text('checkout')}</Button>
         {user.role === 'management' && ticket.paidMinor > 0 && <Button kind="danger" disabled={busy} onClick={() => openRefund(ticket)}>{text('refund')}</Button>}
         {phoneNumber && <a className="ticket-contact-action" href={`tel:${phoneNumber}`} aria-label={lang === 'ar' ? 'اتصال بولي الأمر' : 'Call guardian'}><Phone size={15}/>{lang === 'ar' ? 'اتصال' : 'Call'}</a>}
@@ -266,6 +284,11 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const matchingRecent = recent.filter((ticket: any) => !search.trim() || [ticket.childName, ticket.parentName, ticket.parentPhone, ticket.dailyNumber, ticket.ticketNumber, ticket.code, ticket.invoiceNumber, ...(ticket.siblingNames || [])].some((value: any) => String(value || '').toLowerCase().includes(search.trim().toLowerCase()))).slice(0, 100);
   const activePaid = active.reduce((sum: number, ticket: any) => sum + Number(ticket.paidMinor || 0), 0);
   const activeDue = active.reduce((sum: number, ticket: any) => sum + Math.max(0, Number(ticket.totalMinor || 0) - Number(ticket.paidMinor || 0)), 0);
+  const activeExpected = active.reduce((sum: number, ticket: any) => sum + Number(ticket.totalMinor || 0), 0);
+  const approaching = active.filter((ticket: any) => {
+    const remaining = new Date(ticket.expectedEndAt).getTime() - now;
+    return remaining > 0 && remaining <= 30 * 60_000;
+  }).length;
 
   // Escape closes the top-most modal; previously only the details modal
   // responded, leaving checkout/refund/receipt dialogs keyboard-trapped.
@@ -285,6 +308,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   return <div className="view-stack">
     <PageHeader title={text('kids')} subtitle={lang === 'ar' ? 'كل الأسعار والدفع يؤكدها الخادم؛ يحتفظ السجل التاريخي بسعره الأصلي.' : 'The server calculates every price; historical tickets retain their original snapshots.'} action={<Badge kind={active.length ? 'success' : 'neutral'}>{active.length} {lang === 'ar' ? 'تذكرة نشطة' : 'active tickets'}</Badge>}/>
     {!data.bootstrap?.pricing && <Alert kind="warning">{lang === 'ar' ? 'يجب على المدير إعداد السعر الأول قبل استقبال التذاكر.' : 'A manager must configure the first interval rate before tickets can be sold.'}</Alert>}
+    <div className="kids-booking-layout">
     <Card className="form-card"><SectionTitle>{text('newTicket')}</SectionTitle><form className="form-grid" onSubmit={createTicket}>
         <Field label={text('child')}><Input value={childName} onChange={(event) => setChildName(event.target.value)} required maxLength={191} autoComplete="off"/></Field>
         <Field label={lang === 'ar' ? 'العمر (اختياري)' : 'Age (optional)'}><Input type="number" min="0" max="120" step="1" inputMode="numeric" value={childAge} onChange={(event) => setChildAge(event.target.value)}/></Field>
@@ -301,24 +325,37 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
         <div className="form-actions"><Button kind="secondary" type="button" onClick={() => void preview()} loading={busy}>{text('previewPrice')}</Button><Button type="submit" loading={busy} disabled={!data.bootstrap?.pricing}>{text('newTicket')}</Button></div>
       </form>
       {quoteError && <Alert kind="error">{quoteError}</Alert>}
-      {quote && <div className="quote-panel"><div><span>{text('quote')}</span><strong>{fmt(quote.totalMinor)}</strong></div><p>{lang === 'ar' ? `السعر قبل الخصم ${fmt(quote.baseMinor)} · الخصم ${fmt(quote.discountMinor)} · الأطفال ${quote.headCount}` : `Base ${fmt(quote.baseMinor)} · discount ${fmt(quote.discountMinor)} · ${quote.headCount} child(ren)`}</p>{quote.applied?.length > 0 && <ul>{quote.applied.map((item: any) => <li key={item.id}>{item.id === 'sibling-discount' ? (lang === 'ar' ? 'خصم الأشقاء' : 'Sibling discount') : item.name}: −{fmt(item.discountMinor)}</li>)}</ul>}{quote.companionChargeMinor > 0 && <p>{lang === 'ar' ? 'رسوم المرافقين الإضافيين' : 'Additional companion charge'}: {fmt(quote.companionChargeMinor)}</p>}<small>{lang === 'ar' ? 'معاينة مباشرة؛ السعر النهائي يحسبه الخادم عند التسجيل.' : 'Live preview. The server recalculates the final price on save.'}</small></div>}
+      {quote && <div className="quote-panel"><div><span>{text('quote')}</span><strong>{fmt(quote.totalMinor)}</strong></div><p>{lang === 'ar' ? `السعر قبل الخصم ${fmt(quote.baseMinor)} · الخصم ${fmt(quote.discountMinor)} · الأطفال ${quote.headCount}` : `Base ${fmt(quote.baseMinor)} · discount ${fmt(quote.discountMinor)} · ${quote.headCount} child(ren)`}</p>{quote.applied?.length > 0 && <ul>{quote.applied.map((item: any) => <li key={item.id}>{item.id === 'sibling-discount' ? (lang === 'ar' ? 'خصم الأشقاء' : 'Sibling discount') : item.name}: −{fmt(item.discountMinor)}</li>)}</ul>}{quote.companionChargeMinor > 0 && <p>{lang === 'ar' ? 'رسوم المرافقين الإضافيين' : 'Additional companion charge'}: {fmt(quote.companionChargeMinor)}</p>}{quote.vatEnabled && <p>{lang === 'ar' ? 'ضريبة القيمة المضافة' : 'VAT'} ({quote.vatPercent}%): {fmt(quote.vatMinor)}</p>}<small>{lang === 'ar' ? 'معاينة مباشرة؛ السعر النهائي يحسبه الخادم عند التسجيل.' : 'Live preview. The server recalculates the final price on save.'}</small></div>}
       <small className="subtle-note">{lang === 'ar' ? `الأسعار والفترات تُحتسب على الخادم. كل مرافق ضمن أول ${pricing.companionFreeCount ?? 1} مجاني؛ تُطبق سياسة الشقيق والعضوية الحالية.` : `The server calculates charges. The first ${pricing.companionFreeCount ?? 1} companion(s) are free; sibling and membership policies apply.`}</small>
     </Card>
-    <Card className="ticket-list-card current-sessions-card">
-      <SectionTitle extra={<Button kind="quiet" onClick={() => void refresh()}>{text('refresh')}</Button>}>{lang === 'ar' ? 'الجلسات الحالية' : 'Current sessions'}</SectionTitle>
+    <Card className="kids-live-insights"><SectionTitle>{lang === 'ar' ? 'معاينة التذكرة والجلسات' : 'Ticket preview & live sessions'}</SectionTitle>
+      <div className="booking-ticket-preview">
+        <div className="booking-preview-brand">PLAYPAUSE <span>{lang === 'ar' ? 'منطقة الأطفال' : 'Kids Area'}</span></div>
+        <strong>{childName || (lang === 'ar' ? 'اسم الطفل' : 'Child name')}</strong>
+        <small>{childAge ? `${lang === 'ar' ? 'العمر' : 'Age'}: ${childAge}` : (lang === 'ar' ? 'العمر اختياري' : 'Age optional')}</small>
+        <div><span>{lang === 'ar' ? 'ولي الأمر' : 'Guardian'}: {parentName || '—'}</span><span>{lang === 'ar' ? 'الهاتف' : 'Phone'}: {phone || '—'}</span></div>
+        <div><span>{lang === 'ar' ? 'المدة' : 'Duration'}: {durationLabel(Number(duration), lang)}</span><span>{lang === 'ar' ? 'المرافقون' : 'Companions'}: {companions}</span></div>
+        {quote && <b>{lang === 'ar' ? 'السعر المحسوب' : 'Calculated price'}: {fmt(quote.totalMinor)}</b>}
+      </div>
       <div className="session-insights">
-        <div className="session-insight"><small>{lang === 'ar' ? 'التذاكر النشطة' : 'Active tickets'}</small><strong>{active.length}</strong><small>{lang === 'ar' ? 'جلسات مفتوحة الآن' : 'open sessions now'}</small></div>
+        <div className="session-insight"><small>{lang === 'ar' ? 'الأطفال داخل المنطقة' : 'Children inside'}</small><strong>{active.length}</strong></div>
+        <div className="session-insight"><small>{lang === 'ar' ? 'تقترب من الانتهاء' : 'Approaching expiration'}</small><strong>{approaching}</strong></div>
+        <div className="session-insight session-insight-overdue"><small>{lang === 'ar' ? 'تجاوزت الوقت' : 'Expired / overtime'}</small><strong>{overdue.length}</strong></div>
+        <div className="session-insight"><small>{lang === 'ar' ? 'الإيراد المتوقع' : 'Expected revenue'}</small><strong>{fmt(activeExpected)}</strong></div>
         <div className="session-insight"><small>{lang === 'ar' ? 'المقبوض في الجلسات' : 'Collected in sessions'}</small><strong>{fmt(activePaid)}</strong></div>
         <div className="session-insight"><small>{lang === 'ar' ? 'المتبقي للتحصيل' : 'Outstanding balance'}</small><strong>{fmt(activeDue)}</strong></div>
-        <div className="session-insight session-insight-overdue"><small>{lang === 'ar' ? 'تجاوزت الوقت' : 'Exceeded time'}</small><strong>{overdue.length}</strong></div>
       </div>
+    </Card>
+    </div>
+    <Card className="ticket-list-card current-sessions-card">
+      <SectionTitle extra={<Button kind="quiet" onClick={() => void refresh()}>{text('refresh')}</Button>}>{lang === 'ar' ? 'الجلسات الحالية' : 'Current sessions'}</SectionTitle>
       <label className="session-search"><Search size={17}/><span className="sr-only">{lang === 'ar' ? 'ابحث برقم التذكرة أو اسم الطفل أو ولي الأمر أو الهاتف' : 'Search by ticket number, child, parent, or mobile number'}</span><Input value={sessionSearch} onChange={(event) => setSessionSearch(event.target.value)} placeholder={lang === 'ar' ? 'ابحث برقم التذكرة أو الطفل أو ولي الأمر أو الهاتف' : 'Search ticket number, child, parent, or mobile'} maxLength={191}/></label>
       {matchingActive.length === 0 ? <EmptyState title={active.length ? (lang === 'ar' ? 'لا توجد جلسات مطابقة' : 'No matching sessions') : (lang === 'ar' ? 'لا توجد جلسات حالية' : 'No current sessions')}/> : <div className="session-table">
         <div className="session-table-header" aria-hidden="true"><span>{lang === 'ar' ? 'الطفل / التذكرة' : 'Child / ticket'}</span><span>{lang === 'ar' ? 'ولي الأمر' : 'Parent'}</span><span>{lang === 'ar' ? 'الهاتف' : 'Mobile'}</span><span>{lang === 'ar' ? 'الوقت' : 'Time progress'}</span><span>{lang === 'ar' ? 'المدفوع / المتبقي' : 'Paid / due'}</span><span>{lang === 'ar' ? 'الدخول / الانتهاء' : 'Entry / finish'}</span></div>
         {matchingActive.map((ticket: any) => {
           const tone = ticketTone(ticket);
           const progress = progressPercent(ticket);
-          return <button type="button" key={ticket.id} className={`session-row session-row-${tone}`} onClick={() => setSelectedTicket(ticket)} aria-label={`${lang === 'ar' ? 'تفاصيل جلسة' : 'Session details'}: ${ticket.childName}, #${ticketNumber(ticket)}`}>
+          return <button type="button" key={ticket.id} className={`session-row session-row-${tone}`} onClick={() => openTicketDetails(ticket)} aria-label={`${lang === 'ar' ? 'تفاصيل جلسة' : 'Session details'}: ${ticket.childName}, #${ticketNumber(ticket)}`}>
             <span className="session-person"><strong>{ticket.childName}</strong><small>#{ticketNumber(ticket)}</small></span>
             <span>{guardianName(ticket)}</span>
             <span className="session-phone">{ticket.parentPhone || '—'}</span>
@@ -336,7 +373,9 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
       {matchingRecent.length === 0 ? <EmptyState title={text('noData')}/> : <TableWrap><thead><tr><th>{text('ticketCode')}</th><th>{text('child')}</th><th>{text('status')}</th><th>{text('total')}</th><th>{lang === 'ar' ? 'ولي الأمر / الهاتف' : 'Guardian / phone'}</th><th>{lang === 'ar' ? 'تاريخ البداية' : 'Started'}</th><th>{lang === 'ar' ? 'الإيصال' : 'Receipt'}</th></tr></thead><tbody>{matchingRecent.map((ticket: any) => <tr key={ticket.id}><td>#{ticketNumber(ticket)}</td><td>{ticket.childName}</td><td><Badge kind={ticket.status === 'checked_out' ? 'success' : 'neutral'}>{ticket.status}</Badge></td><td>{formatMoney(ticket.totalMinor, ticket.currency, lang)}</td><td>{ticket.parentName || '—'} {ticket.parentPhone ? `· ${ticket.parentPhone}` : ''}</td><td>{formatDate(ticket.startedAt, lang)}</td><td><Button kind="quiet" onClick={() => setReceiptTarget(ticket)} aria-label={lang === 'ar' ? 'معاينة أو إعادة طباعة التذكرة' : 'Preview or reprint ticket'}><Printer size={15}/></Button></td></tr>)}</tbody></TableWrap>}
     </Card>
 
-    {selectedTicket && <div className="modal-backdrop session-detail-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setSelectedTicket(null); }}><section className="modal-card session-detail-modal" role="dialog" aria-modal="true" aria-labelledby="kids-session-title"><header className="session-detail-header"><div><SectionTitle>{lang === 'ar' ? 'تفاصيل الحجز' : 'Reservation details'}</SectionTitle><h2 id="kids-session-title">{selectedTicket.childName} · #{ticketNumber(selectedTicket)}</h2></div><button type="button" className="session-modal-close" aria-label={lang === 'ar' ? 'إغلاق' : 'Close'} onClick={() => setSelectedTicket(null)}><X size={18}/></button></header>{renderTicket(selectedTicket, false)}</section></div>}
+    {selectedTicket && <div className="modal-backdrop session-detail-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setSelectedTicket(null); }}><section className="modal-card session-detail-modal" role="dialog" aria-modal="true" aria-labelledby="kids-session-title"><header className="session-detail-header"><div><SectionTitle>{lang === 'ar' ? 'تفاصيل الحجز' : 'Reservation details'}</SectionTitle><h2 id="kids-session-title">{selectedTicket.childName} · #{ticketNumber(selectedTicket)}</h2></div><button type="button" className="session-modal-close" aria-label={lang === 'ar' ? 'إغلاق' : 'Close'} onClick={() => setSelectedTicket(null)}><X size={18}/></button></header>{renderTicket(selectedTicket, false)}
+      <div className="ticket-notes-panel"><Field label={lang === 'ar' ? 'ملاحظات التذكرة أو الطفل' : 'Ticket / child notes'}><Input value={ticketNotes} onChange={(event) => setTicketNotes(event.target.value)} maxLength={2000} placeholder={lang === 'ar' ? 'أدخل ملاحظات قابلة للحفظ…' : 'Enter durable notes…'}/></Field><Button kind="secondary" loading={busy} onClick={() => void saveTicketNotes()}>{text('save')}</Button></div>
+    </section></div>}
     {checkoutTarget && <div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="kids-checkout-title"><SectionTitle>{lang === 'ar' ? 'تأكيد إنهاء التذكرة' : 'Confirm ticket checkout'}</SectionTitle><h2 id="kids-checkout-title">{checkoutTarget.childName} · #{ticketNumber(checkoutTarget)}</h2><p>{text('due')}: <strong>{fmt(Math.max(0, checkoutTarget.totalMinor - checkoutTarget.paidMinor))}</strong></p><Field label={text('paymentMethod')}><Select value={method} onChange={(event) => setMethod(event.target.value)}>{methods.map((value) => <option key={value} value={value}>{text(value)}</option>)}</Select></Field><div className="form-actions"><Button kind="secondary" type="button" onClick={() => setCheckoutTarget(null)}>{text('cancel')}</Button><Button kind="success" loading={busy} onClick={() => void checkout()}>{text('checkout')}</Button></div></section></div>}
     {refundTarget && <div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="kids-refund-title"><SectionTitle>{text('refund')}</SectionTitle><h2 id="kids-refund-title">{refundTarget.childName} · #{ticketNumber(refundTarget)}</h2><form className="stack" onSubmit={(event) => void refund(event)}><Field label={lang === 'ar' ? 'قيمة الاسترداد' : 'Refund amount'}><Input type="number" min="0.01" max={moneyMajorString(refundTarget.paidMinor, refundTarget.currency)} step="0.01" value={refundAmount} onChange={(event) => setRefundAmount(event.target.value)} required/></Field><Field label={text('reason')}><Input value={refundReason} onChange={(event) => setRefundReason(event.target.value)} maxLength={500} required/></Field><Field label={text('paymentMethod')}><Select value={method} onChange={(event) => setMethod(event.target.value)}>{methods.map((value) => <option key={value} value={value}>{text(value)}</option>)}</Select></Field><div className="form-actions"><Button type="button" kind="secondary" onClick={() => setRefundTarget(null)}>{text('cancel')}</Button><Button type="submit" kind="danger" loading={busy}>{text('refund')}</Button></div></form></section></div>}
     {receiptTarget && <div className="modal-backdrop" role="presentation"><section className="modal-card receipt-modal" role="dialog" aria-modal="true" aria-labelledby="kids-receipt-title"><SectionTitle>{lang === 'ar' ? 'معاينة تذكرة منطقة الأطفال' : 'Kids Area ticket preview'}</SectionTitle><h2 id="kids-receipt-title">#{ticketNumber(receiptTarget)} · {receiptTarget.childName}</h2><Field label={lang === 'ar' ? 'مقاس الورق' : 'Paper size'}><Select value={receiptPaper} onChange={(event) => setReceiptPaper(event.target.value as ReceiptPaper)}><option value="a4">A4</option><option value="roll">{lang === 'ar' ? 'رول حراري 71.7 × 217 مم' : '71.7 × 217 mm receipt roll'}</option></Select></Field><div className="receipt-preview-stage" dangerouslySetInnerHTML={{ __html: kidsReceiptMarkup(receiptTarget, lang, receiptPaper) }}/><div className="form-actions"><Button kind="secondary" onClick={() => setReceiptTarget(null)}>{text('cancel')}</Button><Button onClick={() => printTicket(receiptTarget)}><Printer size={15}/>{lang === 'ar' ? 'طباعة / حفظ PDF' : 'Print / Save as PDF'}</Button></div></section></div>}

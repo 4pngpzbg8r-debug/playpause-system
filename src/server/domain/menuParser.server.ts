@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import readXlsxFile from 'read-excel-file/universal';
 function minorUnitDigits(currency: string): number {
   try { return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2; }
   catch { throw new Error('Currency must be a valid ISO 4217 code.'); }
@@ -104,6 +105,7 @@ export async function extractMenuDocument(bytes: Uint8Array, plainText: boolean,
         const { default: DOMMatrixShim } = await import('@thednp/dommatrix');
         Object.defineProperty(globalThis, 'DOMMatrix', { value: DOMMatrixShim, configurable: true, writable: true });
       }
+
       const { PDFParse } = await import('pdf-parse');
       const parser = new PDFParse({ data: bytes });
       try {
@@ -132,4 +134,45 @@ export async function extractMenuDocument(bytes: Uint8Array, plainText: boolean,
     ocrAvailable: false,
     textExtractor: plainText ? 'utf8-text' : text?.trim() ? 'pre-extracted-text' : 'pdf-parse',
   };
+}
+
+export async function parseMenuWorkbook(bytes: Uint8Array, currency = 'EGP'): Promise<MenuCandidate[]> {
+  const sheets = await readXlsxFile(bytes);
+  const candidates: MenuCandidate[] = [];
+  const normalize = (value: unknown) => String(value ?? '').normalize('NFKC').toLocaleLowerCase().replace(/[^a-z\u0600-\u06ff]+/g, ' ').trim();
+  const headerColumn = (headers: string[], names: string[]) => headers.findIndex((header) => names.some((name) => header.includes(name)));
+  for (const sheet of sheets) {
+    const rows = sheet.data as unknown[][];
+    if (!rows.length) continue;
+    const headerIndex = rows.findIndex((row) => {
+      const headers = row.map(normalize);
+      return headers.some((header) => ['name', 'item', 'product', 'product name', 'اسم', 'منتج'].some((name) => header.includes(name)))
+        && headers.some((header) => ['price', 'cost', 'amount', 'سعر', 'قيمة'].some((name) => header.includes(name)));
+    });
+    if (headerIndex < 0) continue;
+    const headers = rows[headerIndex].map(normalize);
+    const nameColumn = headerColumn(headers, ['name', 'item', 'product', 'اسم', 'منتج']);
+    const priceColumn = headerColumn(headers, ['price', 'cost', 'amount', 'سعر', 'قيمة']);
+    const categoryColumn = headerColumn(headers, ['category', 'section', 'group', 'فئة', 'قسم']);
+    const descriptionColumn = headerColumn(headers, ['description', 'details', 'notes', 'وصف']);
+    if (nameColumn < 0 || priceColumn < 0) continue;
+    for (const row of rows.slice(headerIndex + 1)) {
+      const name = cleanName(String(row[nameColumn] ?? ''));
+      const rawPrice = String(row[priceColumn] ?? '').trim();
+      if (!name && !rawPrice) continue;
+      const warnings: string[] = [];
+      if (!name) warnings.push('missing_item_name');
+      if (!rawPrice) warnings.push('missing_price');
+      const numeric = rawPrice.replace(/,/g, '.').replace(/[^\d.]/g, '');
+      const priceMinor = numeric && /^\d+(?:\.\d{1,3})?$/.test(numeric) ? toMinor(numeric, currency) : null;
+      if (priceMinor === null) warnings.push('price_not_reliably_parsed');
+      const category = cleanName(String(categoryColumn >= 0 ? row[categoryColumn] ?? '' : '')) || 'Uncategorized';
+      if (category === 'Uncategorized') warnings.push('category_not_found_in_workbook');
+      const description = descriptionColumn >= 0 ? cleanName(String(row[descriptionColumn] ?? '')) || null : null;
+      const stable = createHash('sha256').update(`${sheet.sheet}\0${category}\0${name}\0${rawPrice}`).digest('hex').slice(0, 32);
+      const confidence = Math.max(0.15, Math.min(0.98, 0.96 - warnings.length * 0.18 - (category === 'Uncategorized' ? 0.12 : 0)));
+      candidates.push({ id: stable, name, category, description, priceMinor, currency, confidence, warnings, raw: row.slice(0, 12).map(String).join(' | ').slice(0, 500) });
+    }
+  }
+  return candidates;
 }
