@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { rows, first, execute, fromJson, withTransaction as hostedTransaction, type TxConnection } from '@/server/db.server';
+import { calculateCafeCharges, type CafeChargeConfig } from '@/server/domain/cafeCharges';
 import {
   HttpError, json, readJson, requireUser as authenticate, requiredIdempotencyKey as requestKey,
   lockAppState as hostedLock, findIdempotent as hostedFind, saveIdempotent as hostedSave,
@@ -247,6 +248,80 @@ function zodUuid() { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-
 function idempotencyForPayment(key: string, action: string) { return createHash('sha256').update(`${key}:${action}`).digest('hex'); }
 const transitions: Record<string, string[]> = { open: ['sent', 'cancelled'], sent: ['preparing', 'cancelled'], preparing: ['ready'], ready: ['served'], served: ['cancelled'] };
 
+const cafeChargeSettingsSchema = z.object({
+  expectedVersion: z.number().int().safe().min(1),
+  serviceEnabled: z.boolean(),
+  servicePercent: z.number().min(0).max(100).multipleOf(0.01),
+  vatEnabled: z.boolean(),
+  vatPercent: z.number().min(0).max(100).multipleOf(0.01),
+  kidsVatEnabled: z.boolean(),
+  kidsVatPercent: z.number().min(0).max(100).multipleOf(0.01),
+}).strict();
+
+function chargeSettingsView(row: RowDataPacket) {
+  return {
+    serviceEnabled: Boolean(row.cafe_service_enabled),
+    servicePercent: Number(row.cafe_service_percent),
+    vatEnabled: Boolean(row.cafe_vat_enabled),
+    vatPercent: Number(row.cafe_vat_percent),
+    kidsVatEnabled: Boolean(row.kids_vat_enabled),
+    kidsVatPercent: Number(row.kids_vat_percent),
+    version: Number(row.cafe_charges_version),
+  };
+}
+
+async function getCafeChargeSettings(connection: PoolConnection): Promise<CafeChargeConfig & { version: number }> {
+  const [settings] = await connection.execute<RowDataPacket[]>(
+    'SELECT cafe_service_enabled,cafe_service_percent,cafe_vat_enabled,cafe_vat_percent,kids_vat_enabled,kids_vat_percent,cafe_charges_version FROM pricing_config WHERE id=1',
+  );
+  if (!settings[0]) throw new Error('Café charge configuration is missing; apply the latest database migration.');
+  return chargeSettingsView(settings[0]);
+}
+
+cafeRouter.get('/api/cafe/charges', manager, async (_req, res, next) => {
+  try {
+    return res.json({ charges: await getCafeChargeSettings(pool) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+cafeRouter.patch('/api/cafe/charges', manager, async (req, res, next) => {
+  const parsed = cafeChargeSettingsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'invalid_cafe_charge_settings', details: parsed.error.issues.map((issue) => issue.message) });
+  let key: string;
+  try { key = requiredIdempotencyKey(req); } catch (error: any) { return res.status(error.status || 400).json({ error: error.code || 'idempotency_key_required' }); }
+  const actor = userOf(req);
+  try {
+    const result = await withTransaction(async (connection) => {
+      await lockAppState(connection);
+      const duplicate = await findIdempotent<any>(connection, key, actor.id, 'cafe.charges.update');
+      if (duplicate) return { response: duplicate, event: null };
+      const [settings] = await connection.execute<RowDataPacket[]>(
+        'SELECT cafe_service_enabled,cafe_service_percent,cafe_vat_enabled,cafe_vat_percent,kids_vat_enabled,kids_vat_percent,cafe_charges_version FROM pricing_config WHERE id=1 FOR UPDATE',
+      );
+      if (!settings[0]) throw new Error('Café charge configuration is missing; apply the latest database migration.');
+      const before = chargeSettingsView(settings[0]);
+      if (before.version !== parsed.data.expectedVersion) throw Object.assign(new Error('Café charge settings changed on another device; reload before saving.'), { status: 409, code: 'cafe_charge_version_conflict' });
+      await connection.execute(
+        'UPDATE pricing_config SET cafe_service_enabled=?,cafe_service_percent=?,cafe_vat_enabled=?,cafe_vat_percent=?,kids_vat_enabled=?,kids_vat_percent=?,cafe_charges_version=cafe_charges_version+1 WHERE id=1',
+        [parsed.data.serviceEnabled, parsed.data.servicePercent, parsed.data.vatEnabled, parsed.data.vatPercent, parsed.data.kidsVatEnabled, parsed.data.kidsVatPercent],
+      );
+      const charges = { serviceEnabled: parsed.data.serviceEnabled, servicePercent: parsed.data.servicePercent, vatEnabled: parsed.data.vatEnabled, vatPercent: parsed.data.vatPercent, kidsVatEnabled: parsed.data.kidsVatEnabled, kidsVatPercent: parsed.data.kidsVatPercent, version: before.version + 1 };
+      const response = { charges };
+      const event = await writeEvent(connection, actor.id, 'cafe_settings', 'charges', 'updated', charges, ['management', 'cafe_cashier']);
+      await writeAudit(connection, actor.id, 'cafe.charges_updated', 'pricing_config', '1', before, charges);
+      await saveIdempotent(connection, key, actor.id, 'cafe.charges.update', response);
+      return { response, event };
+    });
+    if (result.event) publishCommittedEvent(result.event);
+    return res.json(result.response);
+  } catch (error: any) {
+    if (error?.status) return res.status(error.status).json({ error: error.code || 'cafe_charge_settings_failed', message: error.message });
+    return next(error);
+  }
+});
+
 async function openCafeShift(connection: PoolConnection) {
   const [rows] = await connection.execute<RowDataPacket[]>('SELECT id,currency FROM shifts WHERE area=\'cafe\' AND status=\'open\' ORDER BY opened_at DESC LIMIT 1 FOR UPDATE');
   return rows[0] ? { id: String(rows[0].id), currency: String(rows[0].currency) } : undefined;
@@ -291,7 +366,7 @@ async function orderView(connection: PoolConnection, orderId: string) {
   const order = orders[0]; if (!order) return null;
   const [items] = await connection.execute<RowDataPacket[]>('SELECT * FROM cafe_order_items WHERE order_id=? ORDER BY created_at,id', [orderId]);
   return {
-    id: order.id, tableId: order.table_id == null ? null : Number(order.table_id), stationLabel: order.station_label, status: order.status, subtotalMinor: Number(order.subtotal_minor), discountMinor: Number(order.discount_minor), totalMinor: Number(order.total_minor), paidMinor: Number(order.paid_minor), dueMinor: Number(order.total_minor) - Number(order.paid_minor), currency: order.currency, paymentMethod: order.payment_method, shiftId: order.shift_id, version: Number(order.version), createdAt: order.created_at, invoiceNumber: order.invoice_number ?? null, settledAt: order.settled_at ?? null, receiptSnapshot: fromJson(order.receipt_snapshot_json, null),
+    id: order.id, tableId: order.table_id == null ? null : Number(order.table_id), stationLabel: order.station_label, status: order.status, subtotalMinor: Number(order.subtotal_minor), discountMinor: Number(order.discount_minor), serviceChargeEnabled: Boolean(order.service_charge_enabled), serviceChargePercent: Number(order.service_charge_percent), serviceChargeMinor: Number(order.service_charge_minor), vatEnabled: Boolean(order.vat_enabled), vatPercent: Number(order.vat_percent), vatMinor: Number(order.vat_minor), totalMinor: Number(order.total_minor), paidMinor: Number(order.paid_minor), dueMinor: Number(order.total_minor) - Number(order.paid_minor), currency: order.currency, paymentMethod: order.payment_method, shiftId: order.shift_id, version: Number(order.version), createdAt: order.created_at, invoiceNumber: order.invoice_number ?? null, settledAt: order.settled_at ?? null, receiptSnapshot: fromJson(order.receipt_snapshot_json, null),
     items: items.map((x: any) => ({ id: x.id, menuItemId: x.menu_item_id, name: x.name_snapshot, category: x.category_snapshot, quantity: Number(x.quantity), unitMinor: Number(x.unit_minor), lineMinor: Number(x.line_minor), modifiers: fromJson(x.modifiers_snapshot, []), notes: x.notes })),
   };
 }
@@ -312,7 +387,7 @@ async function buildReceiptSnapshot(connection: PoolConnection, orderId: string,
     schemaVersion: 1, brand: 'PLAYPAUSE', invoiceNumber, orderId, issuedAt: order.settledAt,
     stationLabel: order.stationLabel, tableLabel: order.stationLabel, cashierName, shiftId: order.shiftId,
     paymentMethod: order.paymentMethod, createdAt: order.createdAt, currency: order.currency,
-    subtotalMinor: order.subtotalMinor, discountMinor: order.discountMinor, totalMinor: order.totalMinor,
+    subtotalMinor: order.subtotalMinor, discountMinor: order.discountMinor, serviceEnabled: order.serviceChargeEnabled, serviceRatePercent: order.serviceChargePercent, serviceMinor: order.serviceChargeMinor, vatEnabled: order.vatEnabled, vatRatePercent: order.vatPercent, taxMinor: order.vatMinor, totalMinor: order.totalMinor,
     paidMinor: order.paidMinor, dueMinor: order.dueMinor, items: order.items,
     payments: (payments as any[]).map((payment) => ({ kind: String(payment.kind), amountMinor: Number(payment.amount_minor), currency: String(payment.currency), method: String(payment.method), shiftId: payment.shift_id ?? null, createdAt: payment.created_at, createdBy: String(payment.created_by) })),
   };
@@ -403,7 +478,7 @@ cafeRouter.get('/api/cafe/orders', cafeUser, async (req, res, next) => {
     }
     const map = new Map<string, any>();
     for (const x of orders as any[]) {
-      map.set(x.id, { id: x.id, tableId: x.table_id == null ? null : Number(x.table_id), stationLabel: x.station_label, status: x.status, subtotalMinor: Number(x.subtotal_minor), discountMinor: Number(x.discount_minor), totalMinor: Number(x.total_minor), paidMinor: Number(x.paid_minor), dueMinor: Number(x.total_minor) - Number(x.paid_minor), currency: x.currency, paymentMethod: x.payment_method, shiftId: x.shift_id, version: Number(x.version), createdAt: x.created_at, invoiceNumber: x.invoice_number ?? null, settledAt: x.settled_at ?? null, receiptSnapshot: fromJson(x.receipt_snapshot_json, null), items: lineMap.get(x.id) || [] });
+      map.set(x.id, { id: x.id, tableId: x.table_id == null ? null : Number(x.table_id), stationLabel: x.station_label, status: x.status, subtotalMinor: Number(x.subtotal_minor), discountMinor: Number(x.discount_minor), serviceChargeEnabled: Boolean(x.service_charge_enabled), serviceChargePercent: Number(x.service_charge_percent), serviceChargeMinor: Number(x.service_charge_minor), vatEnabled: Boolean(x.vat_enabled), vatPercent: Number(x.vat_percent), vatMinor: Number(x.vat_minor), totalMinor: Number(x.total_minor), paidMinor: Number(x.paid_minor), dueMinor: Number(x.total_minor) - Number(x.paid_minor), currency: x.currency, paymentMethod: x.payment_method, shiftId: x.shift_id, version: Number(x.version), createdAt: x.created_at, invoiceNumber: x.invoice_number ?? null, settledAt: x.settled_at ?? null, receiptSnapshot: fromJson(x.receipt_snapshot_json, null), items: lineMap.get(x.id) || [] });
     }
     return res.json({ orders: [...map.values()] });
   } catch (error) { next(error); }
@@ -445,13 +520,15 @@ cafeRouter.post('/api/cafe/orders', cafeUser, async (req, res, next) => {
       const currency = lines[0].currency;
       if (lines.some((line) => line.currency !== currency)) throw Object.assign(new Error('An order cannot mix multiple currencies.'), { status: 409, code: 'mixed_currency_menu' });
       if (currency !== shift.currency) throw Object.assign(new Error('The menu currency does not match the open Café shift. Close and reopen the shift after resolving currency settings.'), { status: 409, code: 'shift_currency_mismatch' });
+      const chargeSettings = await getCafeChargeSettings(connection);
+      const charges = calculateCafeCharges(subtotal, 0, chargeSettings);
       const orderId = randomUUID();
-      await connection.execute('INSERT INTO cafe_orders (id,station_label,status,subtotal_minor,discount_minor,total_minor,paid_minor,currency,shift_id,version,created_by,updated_by,idempotency_key,table_id) VALUES (?,?,\'open\',?,0,?,0,?,?,1,?,?,?,?)', [orderId, stationLabel, subtotal, subtotal, currency, shift.id, actor.id, actor.id, key, tableId]);
+      await connection.execute('INSERT INTO cafe_orders (id,station_label,status,subtotal_minor,discount_minor,total_minor,paid_minor,currency,shift_id,version,created_by,updated_by,idempotency_key,table_id,service_charge_enabled,service_charge_percent,service_charge_minor,vat_enabled,vat_percent,vat_minor) VALUES (?,?,\'open\',?,0,?,0,?,?,1,?,?,?,?,?,?,?,?,?,?)', [orderId, stationLabel, subtotal, charges.totalMinor, currency, shift.id, actor.id, actor.id, key, tableId, chargeSettings.serviceEnabled, chargeSettings.servicePercent, charges.serviceMinor, chargeSettings.vatEnabled, chargeSettings.vatPercent, charges.vatMinor]);
       for (const line of lines) await connection.execute('INSERT INTO cafe_order_items (id,order_id,menu_item_id,name_snapshot,category_snapshot,quantity,unit_minor,line_minor,modifiers_snapshot,notes,recipe_snapshot_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [line.id, orderId, line.menuItemId, line.name, line.category, line.quantity, line.unitMinor, line.lineMinor, JSON.stringify(line.modifiers), line.notes, line.recipeSnapshot ? JSON.stringify(line.recipeSnapshot) : null]);
       const order = await orderView(connection, orderId);
       const response = { order };
-      const event = await writeEvent(connection, actor.id, 'order', orderId, 'created', { id: orderId, tableId, stationLabel, status: 'open', totalMinor: subtotal, itemCount: lines.length });
-      await writeAudit(connection, actor.id, 'order.created', 'order', orderId, null, { totalMinor: subtotal, lineCount: lines.length });
+      const event = await writeEvent(connection, actor.id, 'order', orderId, 'created', { id: orderId, tableId, stationLabel, status: 'open', totalMinor: charges.totalMinor, itemCount: lines.length });
+      await writeAudit(connection, actor.id, 'order.created', 'order', orderId, null, { subtotalMinor: subtotal, totalMinor: charges.totalMinor, serviceChargeMinor: charges.serviceMinor, vatMinor: charges.vatMinor, lineCount: lines.length });
       await saveIdempotent(connection, key, actor.id, 'cafe.order.create', response);
       return { response, event };
     });
@@ -483,13 +560,18 @@ cafeRouter.post('/api/cafe/orders/:id/items', cafeUser, async (req, res, next) =
       const lines = await buildLines(connection, parsed.data.items);
       if (lines.some((line) => line.currency !== order.currency)) throw Object.assign(new Error('Added items must use the original order currency.'), { status: 409, code: 'mixed_currency_menu' });
       const added = lines.reduce((sum, line) => sum + line.lineMinor, 0);
-      const nextTotal = Number(order.total_minor) + added;
-      if (!Number.isSafeInteger(nextTotal)) throw Object.assign(new Error('Order total exceeds the supported money range.'), { status: 400, code: 'money_range' });
+      const nextSubtotal = Number(order.subtotal_minor) + added;
+      const charges = calculateCafeCharges(nextSubtotal, Number(order.discount_minor), {
+        serviceEnabled: Boolean(order.service_charge_enabled),
+        servicePercent: Number(order.service_charge_percent),
+        vatEnabled: Boolean(order.vat_enabled),
+        vatPercent: Number(order.vat_percent),
+      });
       for (const line of lines) await connection.execute('INSERT INTO cafe_order_items (id,order_id,menu_item_id,name_snapshot,category_snapshot,quantity,unit_minor,line_minor,modifiers_snapshot,notes,recipe_snapshot_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [line.id, order.id, line.menuItemId, line.name, line.category, line.quantity, line.unitMinor, line.lineMinor, JSON.stringify(line.modifiers), line.notes, line.recipeSnapshot ? JSON.stringify(line.recipeSnapshot) : null]);
-      await connection.execute('UPDATE cafe_orders SET subtotal_minor=?,total_minor=?,version=version+1,updated_by=? WHERE id=?', [nextTotal, nextTotal, actor.id, order.id]);
+      await connection.execute('UPDATE cafe_orders SET subtotal_minor=?,service_charge_minor=?,vat_minor=?,total_minor=?,version=version+1,updated_by=? WHERE id=?', [nextSubtotal, charges.serviceMinor, charges.vatMinor, charges.totalMinor, actor.id, order.id]);
       const response = { order: await orderView(connection, order.id) };
-      const event = await writeEvent(connection, actor.id, 'order', order.id, 'items_added', { id: order.id, totalMinor: nextTotal, addedMinor: added, version: Number(order.version) + 1 });
-      await writeAudit(connection, actor.id, 'order.items_added', 'order', order.id, { totalMinor: Number(order.total_minor) }, { totalMinor: nextTotal, lineCount: lines.length });
+      const event = await writeEvent(connection, actor.id, 'order', order.id, 'items_added', { id: order.id, totalMinor: charges.totalMinor, addedMinor: added, version: Number(order.version) + 1 });
+      await writeAudit(connection, actor.id, 'order.items_added', 'order', order.id, { totalMinor: Number(order.total_minor) }, { subtotalMinor: nextSubtotal, totalMinor: charges.totalMinor, lineCount: lines.length });
       await saveIdempotent(connection, key, actor.id, 'cafe.order.add_items', response);
       return { response, event };
     });

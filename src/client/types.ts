@@ -14,4 +14,5 @@ export interface RefreshOutcome { complete: boolean; failed: Array<keyof AppData
 export interface ViewProps {
   user: User; data: AppData; lang: Language; text: (key: string) => string;
   network: NetworkState; refresh: () => Promise<RefreshOutcome>; notify: (message: string, type?: NoticeType) => void;
+  onlineUsers?: string[];
 }

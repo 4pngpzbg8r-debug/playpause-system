@@ -69,6 +69,7 @@ function register(method: string, pattern: string, roles: Role[], handler: Legac
 const kidsRouter = {
   get: (pattern: string, roles: Role[], handler: LegacyHandler) => register('GET', pattern, roles, handler),
   post: (pattern: string, roles: Role[], handler: LegacyHandler) => register('POST', pattern, roles, handler),
+  patch: (pattern: string, roles: Role[], handler: LegacyHandler) => register('PATCH', pattern, roles, handler),
 };
 
 type IntervalRate = { interval: number; priceMinor: number; enabled?: boolean };
@@ -85,10 +86,11 @@ type PricingConfig = {
   membershipEnabled: boolean; membershipDiscountPercent: number; version: number;
   siblingDiscountPercent?: number; companionFreeCount?: number; companionFeeMinor?: number;
   overtimeGraceMinutes?: number; overtimeHalfHourMinor?: number | null;
+  kidsVatEnabled?: boolean; kidsVatPercent?: number;
 };
 type PricingSnapshot = {
   currency: string; timezone: string; configVersion: number; durationMinutes: number;
-  baseMinor: number; discountMinor: number; totalMinor: number; applied: Array<{ id: string; name: string; kind: string; discountMinor: number }>;
+  baseMinor: number; discountMinor: number; taxableMinor: number; vatEnabled: boolean; vatPercent: number; vatMinor: number; totalMinor: number; applied: Array<{ id: string; name: string; kind: string; discountMinor: number }>;
 };
 
 class PricingError extends Error { constructor(message: string) { super(message); this.name = 'PricingError'; } }
@@ -247,8 +249,11 @@ function calculateKidsPrice(input: { config: PricingConfig; durationMinutes: num
     total = Math.round(total * (1 - config.membershipDiscountPercent / 100));
     applied.push({ id: 'membership', name: 'Membership benefit', kind: 'membership_percent', discountMinor: before - total });
   }
-  total = Math.max(0, Math.round(total));
-  return { currency: config.currency, timezone: config.timezone, configVersion: config.version, durationMinutes: duration, baseMinor: base, discountMinor: base - total, totalMinor: total, applied };
+  const taxableMinor = Math.max(0, Math.round(total));
+  const vatEnabled = Boolean(config.kidsVatEnabled);
+  const vatPercent = Number(config.kidsVatPercent ?? 14);
+  const vatMinor = vatEnabled ? Math.round(taxableMinor * vatPercent / 100) : 0;
+  return { currency: config.currency, timezone: config.timezone, configVersion: config.version, durationMinutes: duration, baseMinor: base, discountMinor: base - taxableMinor, taxableMinor, vatEnabled, vatPercent, vatMinor, totalMinor: taxableMinor, applied };
 }
 
 function cairoBusinessDate(at: Date): string {
@@ -279,6 +284,7 @@ const refundInput = z.object({ amountMinor: z.number().int().safe().positive(), 
 
 type TicketRow = Record<string, any>;
 function ticketView(row: TicketRow) {
+  const receiptSnapshot = fromJson<any>(row.receipt_snapshot_json, null);
   return {
     id: row.id, code: Number(row.code), dailyNumber: row.daily_number == null ? null : Number(row.daily_number), businessDate: row.business_date || null,
     ticketNumber: row.daily_number == null ? Number(row.code) : Number(row.daily_number), invoiceNumber: row.invoice_number || null, childName: row.child_name, childAge: row.child_age == null ? null : Number(row.child_age), parentName: row.parent_name, parentPhone: row.parent_phone,
@@ -286,11 +292,12 @@ function ticketView(row: TicketRow) {
     durationMinutes: Number(row.duration_minutes), startedAt: row.started_at, expectedEndAt: row.expected_end_at, expirationNotifiedAt: row.expiration_notified_at,
     checkedOutAt: row.checked_out_at, status: row.status, baseMinor: Number(row.base_minor), discountMinor: Number(row.discount_minor),
     totalMinor: Number(row.total_minor), paidMinor: Number(row.paid_minor), currency: row.currency,
-    membershipId: row.membership_id, shiftId: row.shift_id, overtimeBilledIntervals: Number(row.overtime_billed_intervals || 0), pricingSnapshot: fromJson(row.pricing_snapshot, {}), receiptSnapshot: fromJson(row.receipt_snapshot_json, null),
+    membershipId: row.membership_id, shiftId: row.shift_id, overtimeBilledIntervals: Number(row.overtime_billed_intervals || 0), pricingSnapshot: fromJson(row.pricing_snapshot, {}), receiptSnapshot, notes: String(receiptSnapshot?.notes || ''),
   };
 }
 function buildTicketReceiptSnapshot(row: TicketRow, changes: Record<string, any> = {}) {
   const prior = fromJson<any>(row.receipt_snapshot_json, {});
+  const pricing = fromJson<any>(row.pricing_snapshot, {});
   const totalMinor = Number(row.total_minor);
   const paidMinor = Number(row.paid_minor);
   return {
@@ -319,6 +326,10 @@ function buildTicketReceiptSnapshot(row: TicketRow, changes: Record<string, any>
     amountDueMinor: Math.max(0, totalMinor - paidMinor),
     currency: String(row.currency || prior.currency || 'EGP'),
     overtimeBilledIntervals: Number(row.overtime_billed_intervals || 0),
+    taxableMinor: Number(prior.taxableMinor ?? pricing.taxableMinor ?? totalMinor),
+    vatEnabled: Boolean(prior.vatEnabled ?? pricing.vatEnabled ?? false),
+    vatPercent: Number(prior.vatPercent ?? pricing.vatPercent ?? 14),
+    vatMinor: Number(prior.vatMinor ?? pricing.vatMinor ?? 0),
     ...changes,
   };
 }
@@ -338,7 +349,7 @@ async function activeShift(connection: PoolConnection, area = 'kids') {
   return rows[0] ? { id: String(rows[0].id), currency: String(rows[0].currency) } : undefined;
 }
 async function currentConfig(connection: PoolConnection): Promise<PricingConfig> {
-  const [rows] = await connection.execute<RowDataPacket[]>('SELECT currency, timezone, interval_minutes, interval_rates, promotions, membership_enabled, membership_discount_percent, sibling_discount_percent, companion_free_count, companion_fee_minor, overtime_grace_minutes, overtime_half_hour_minor, version FROM pricing_config WHERE id = 1');
+  const [rows] = await connection.execute<RowDataPacket[]>('SELECT currency, timezone, interval_minutes, interval_rates, promotions, membership_enabled, membership_discount_percent, sibling_discount_percent, companion_free_count, companion_fee_minor, overtime_grace_minutes, overtime_half_hour_minor,kids_vat_enabled,kids_vat_percent,version FROM pricing_config WHERE id = 1');
   if (!rows[0]) throw new Error('Kids pricing is not configured.');
   const row = rows[0];
   return {
@@ -346,7 +357,8 @@ async function currentConfig(connection: PoolConnection): Promise<PricingConfig>
     intervalRates: fromJson(row.interval_rates, []), promotions: fromJson(row.promotions, []),
     membershipEnabled: Boolean(row.membership_enabled), membershipDiscountPercent: Number(row.membership_discount_percent),
     siblingDiscountPercent: Number(row.sibling_discount_percent ?? 10), companionFreeCount: Number(row.companion_free_count ?? 1), companionFeeMinor: Number(row.companion_fee_minor ?? 5000),
-    overtimeGraceMinutes: Number(row.overtime_grace_minutes ?? 15), overtimeHalfHourMinor: row.overtime_half_hour_minor == null ? null : Number(row.overtime_half_hour_minor), version: Number(row.version),
+    overtimeGraceMinutes: Number(row.overtime_grace_minutes ?? 15), overtimeHalfHourMinor: row.overtime_half_hour_minor == null ? null : Number(row.overtime_half_hour_minor),
+    kidsVatEnabled: Boolean(row.kids_vat_enabled), kidsVatPercent: Number(row.kids_vat_percent ?? 14), version: Number(row.version),
   };
 }
 async function validMembership(connection: PoolConnection, membershipId: string, customerId?: string | null, checkUsageLimit = true) {
@@ -384,15 +396,19 @@ function quoteGroup(config: PricingConfig, durationMinutes: number, headCount: n
   const regularSiblingCount = Math.max(0, headCount - 1 - coveredSiblingCount);
   const primaryQuote = primaryCovered ? memberQuote! : regular;
   const baseChildren = primaryQuote.baseMinor + (memberQuote?.baseMinor || 0) * coveredSiblingCount + regular.baseMinor * regularSiblingCount;
-  const beforeSiblingDiscount = primaryQuote.totalMinor + (memberQuote?.totalMinor || 0) * coveredSiblingCount + regular.totalMinor * regularSiblingCount;
+  const beforeSiblingDiscount = primaryQuote.taxableMinor + (memberQuote?.taxableMinor || 0) * coveredSiblingCount + regular.taxableMinor * regularSiblingCount;
   const siblingDiscountPercent = Number(config.siblingDiscountPercent ?? 10);
-  const siblingBeforeDiscount = (memberQuote?.totalMinor || 0) * coveredSiblingCount + regular.totalMinor * regularSiblingCount;
+  const siblingBeforeDiscount = (memberQuote?.taxableMinor || 0) * coveredSiblingCount + regular.taxableMinor * regularSiblingCount;
   const siblingDiscountMinor = Math.min(siblingBeforeDiscount, Math.round(siblingBeforeDiscount * siblingDiscountPercent / 100));
   const companionFreeCount = Number(config.companionFreeCount ?? 1);
   const companionFeeMinor = Number(config.companionFeeMinor ?? 5000);
   const companionChargeMinor = Math.max(0, companionCount - companionFreeCount) * companionFeeMinor;
   const baseMinor = baseChildren + companionChargeMinor;
-  const totalMinor = Math.max(0, beforeSiblingDiscount - siblingDiscountMinor + companionChargeMinor);
+  const taxableMinor = Math.max(0, beforeSiblingDiscount - siblingDiscountMinor + companionChargeMinor);
+  const vatEnabled = Boolean(config.kidsVatEnabled);
+  const vatPercent = Number(config.kidsVatPercent ?? 14);
+  const vatMinor = vatEnabled ? Math.round(taxableMinor * vatPercent / 100) : 0;
+  const totalMinor = taxableMinor + vatMinor;
   if (!Number.isSafeInteger(baseMinor) || !Number.isSafeInteger(totalMinor)) throw new Error('Group ticket total exceeds the supported money range.');
   const appliedById = new Map<string, { id: string; name: string; kind: string; discountMinor: number; headCount: number }>();
   for (const [quote, count] of [[primaryQuote, 1], [memberQuote, coveredSiblingCount], [regular, regularSiblingCount]] as const) {
@@ -405,7 +421,7 @@ function quoteGroup(config: PricingConfig, durationMinutes: number, headCount: n
   }
   if (siblingDiscountMinor > 0) appliedById.set('sibling-discount', { id: 'sibling-discount', name: 'Sibling discount', kind: 'sibling_percent', discountMinor: siblingDiscountMinor, headCount: headCount - 1 });
   return {
-    ...regular, baseMinor, totalMinor, discountMinor: baseMinor - totalMinor,
+    ...regular, baseMinor, taxableMinor, vatEnabled, vatPercent, vatMinor, totalMinor, discountMinor: baseMinor - taxableMinor,
     applied: [...appliedById.values()], headCount, coveredChildren, siblingCount: headCount - 1, siblingDiscountPercent, siblingDiscountMinor,
     companionCount, companionFreeCount, companionFeeMinor, companionChargeMinor,
     perHeadQuote: regular, memberPerHeadQuote: memberQuote,
@@ -476,12 +492,44 @@ kidsRouter.get('/api/kids/tickets', kidsUser, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+kidsRouter.patch('/api/kids/tickets/:id/notes', kidsUser, async (req, res, next) => {
+  try {
+    const ticketId = typeof req.params.id === 'string' ? req.params.id : '';
+    const parsed = z.object({ notes: z.string().trim().max(2000) }).strict().safeParse(req.body);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ticketId) || !parsed.success) {
+      return res.status(400).json({ error: 'invalid_ticket_notes' });
+    }
+    let key: string;
+    try { key = requiredIdempotencyKey(req); } catch (error: any) { return res.status(error.status || 400).json({ error: error.code || 'idempotency_key_required' }); }
+    const actor = userOf(req);
+    const result = await withTransaction(async (connection) => {
+      await lockAppState(connection);
+      const duplicate = await findIdempotent<any>(connection, key, actor.id, 'kids.ticket.notes');
+      if (duplicate) return { response: duplicate, event: null };
+      const ticket = await ticketById(connection, ticketId);
+      if (!ticket) throw Object.assign(new Error('Ticket was not found.'), { status: 404, code: 'ticket_not_found' });
+      const before = ticketView(ticket);
+      const snapshot = await persistTicketReceiptSnapshot(connection, ticket, { notes: parsed.data.notes });
+      const response = { ticket: ticketView(ticket), notes: parsed.data.notes };
+      const event = await writeEvent(connection, actor.id, 'ticket', ticketId, 'notes_updated', { id: ticketId, notes: parsed.data.notes }, ['management', 'kids_cashier']);
+      await writeAudit(connection, actor.id, 'ticket.notes_updated', 'ticket', ticketId, { notes: before.notes }, { notes: parsed.data.notes });
+      await saveIdempotent(connection, key, actor.id, 'kids.ticket.notes', response);
+      return { response, event, snapshot };
+    });
+    if (result.event) publishCommittedEvent(result.event);
+    return res.json(result.response);
+  } catch (error: any) {
+    if (error?.status) return res.status(error.status).json({ error: error.code, message: error.message });
+    return next(error);
+  }
+});
+
 kidsRouter.get('/api/kids/pricing', kidsUser, async (_req, res, next) => {
   try {
-    const [rows] = await pool.query<RowDataPacket[]>('SELECT currency, timezone, interval_minutes, interval_rates, promotions, membership_enabled, membership_discount_percent, sibling_discount_percent, companion_free_count, companion_fee_minor, overtime_grace_minutes, overtime_half_hour_minor, version FROM pricing_config WHERE id = 1');
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT currency, timezone, interval_minutes, interval_rates, promotions, membership_enabled, membership_discount_percent, sibling_discount_percent, companion_free_count, companion_fee_minor, overtime_grace_minutes, overtime_half_hour_minor,kids_vat_enabled,kids_vat_percent,version FROM pricing_config WHERE id = 1');
     const row = rows[0];
     if (!row) return res.status(503).json({ error: 'pricing_unavailable' });
-    return res.json({ config: { currency: row.currency, timezone: row.timezone, intervalMinutes: Number(row.interval_minutes), intervalRates: fromJson(row.interval_rates, []), promotions: fromJson(row.promotions, []), membershipEnabled: Boolean(row.membership_enabled), membershipDiscountPercent: Number(row.membership_discount_percent), siblingDiscountPercent: Number(row.sibling_discount_percent ?? 10), companionFreeCount: Number(row.companion_free_count ?? 1), companionFeeMinor: Number(row.companion_fee_minor ?? 5000), overtimeGraceMinutes: Number(row.overtime_grace_minutes ?? 15), overtimeHalfHourMinor: row.overtime_half_hour_minor == null ? null : Number(row.overtime_half_hour_minor), version: Number(row.version) } });
+    return res.json({ config: { currency: row.currency, timezone: row.timezone, intervalMinutes: Number(row.interval_minutes), intervalRates: fromJson(row.interval_rates, []), promotions: fromJson(row.promotions, []), membershipEnabled: Boolean(row.membership_enabled), membershipDiscountPercent: Number(row.membership_discount_percent), siblingDiscountPercent: Number(row.sibling_discount_percent ?? 10), companionFreeCount: Number(row.companion_free_count ?? 1), companionFeeMinor: Number(row.companion_fee_minor ?? 5000), overtimeGraceMinutes: Number(row.overtime_grace_minutes ?? 15), overtimeHalfHourMinor: row.overtime_half_hour_minor == null ? null : Number(row.overtime_half_hour_minor), kidsVatEnabled: Boolean(row.kids_vat_enabled), kidsVatPercent: Number(row.kids_vat_percent ?? 14), version: Number(row.version) } });
   } catch (error) { next(error); }
 });
 
@@ -499,10 +547,10 @@ kidsRouter.post('/api/kids/tickets/preview', kidsUser, async (req, res, next) =>
     const parsed = ticketInput.pick({ durationMinutes: true, siblings: true, companionCount: true, membershipId: true, customerId: true }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'invalid_preview', details: parsed.error.issues.map((x) => x.message) });
     const config = await (async () => {
-      const [rows] = await pool.query<RowDataPacket[]>('SELECT currency, timezone, interval_minutes, interval_rates, promotions, membership_enabled, membership_discount_percent, sibling_discount_percent, companion_free_count, companion_fee_minor, overtime_grace_minutes, overtime_half_hour_minor, version FROM pricing_config WHERE id = 1');
+      const [rows] = await pool.query<RowDataPacket[]>('SELECT currency, timezone, interval_minutes, interval_rates, promotions, membership_enabled, membership_discount_percent, sibling_discount_percent, companion_free_count, companion_fee_minor, overtime_grace_minutes, overtime_half_hour_minor,kids_vat_enabled,kids_vat_percent,version FROM pricing_config WHERE id = 1');
       if (!rows[0]) throw new Error('Pricing is not configured.');
       const row = rows[0];
-      return { currency: String(row.currency), timezone: String(row.timezone), intervalMinutes: Number(row.interval_minutes), intervalRates: fromJson(row.interval_rates, []), promotions: fromJson(row.promotions, []), membershipEnabled: Boolean(row.membership_enabled), membershipDiscountPercent: Number(row.membership_discount_percent), siblingDiscountPercent: Number(row.sibling_discount_percent ?? 10), companionFreeCount: Number(row.companion_free_count ?? 1), companionFeeMinor: Number(row.companion_fee_minor ?? 5000), overtimeGraceMinutes: Number(row.overtime_grace_minutes ?? 15), overtimeHalfHourMinor: row.overtime_half_hour_minor == null ? null : Number(row.overtime_half_hour_minor), version: Number(row.version) } as PricingConfig;
+      return { currency: String(row.currency), timezone: String(row.timezone), intervalMinutes: Number(row.interval_minutes), intervalRates: fromJson(row.interval_rates, []), promotions: fromJson(row.promotions, []), membershipEnabled: Boolean(row.membership_enabled), membershipDiscountPercent: Number(row.membership_discount_percent), siblingDiscountPercent: Number(row.sibling_discount_percent ?? 10), companionFreeCount: Number(row.companion_free_count ?? 1), companionFeeMinor: Number(row.companion_fee_minor ?? 5000), overtimeGraceMinutes: Number(row.overtime_grace_minutes ?? 15), overtimeHalfHourMinor: row.overtime_half_hour_minor == null ? null : Number(row.overtime_half_hour_minor), kidsVatEnabled: Boolean(row.kids_vat_enabled), kidsVatPercent: Number(row.kids_vat_percent ?? 14), version: Number(row.version) } as PricingConfig;
     })();
     let member: any = null;
     if (parsed.data.membershipId) {

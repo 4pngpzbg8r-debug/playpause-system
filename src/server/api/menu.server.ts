@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { rows, fromJson, withTransaction, type TxConnection } from '@/server/db.server';
 import { requireUser, requiredIdempotencyKey as requestKey, lockAppState, findIdempotent, saveIdempotent, writeAudit, writeEvent as recordEvent, readJson, HttpError, type Role, type AppUser } from '@/server/http.server';
 import { publicImageUrl } from '@/server/api/storage.server';
-import { parseMenuText, normalizedMenuName, extractMenuDocument, type MenuCandidate } from '@/server/domain/menuParser.server';
+import { parseMenuText, normalizedMenuName, extractMenuDocument, parseMenuWorkbook, type MenuCandidate } from '@/server/domain/menuParser.server';
 import type { ApiRoute } from './router.server';
 
 const UUID = z.string().uuid();
@@ -28,7 +28,7 @@ async function writeEvent(...args: Parameters<typeof recordEvent>) {
 interface LegacyRequest {
   request: Request; actor: AppUser; params: Record<string, string>; query: Record<string, string>;
   body: any;
-  file?: { originalname: string; mimetype: string; buffer: Uint8Array; plainText: boolean };
+  file?: { originalname: string; mimetype: string; buffer: Uint8Array; plainText: boolean; workbook: boolean };
 }
 interface Reply { status(code: number): Reply; json(body: unknown): Response; }
 type Handler = (req: LegacyRequest, res: Reply, next: (error: unknown) => never) => Promise<Response | void>;
@@ -54,7 +54,8 @@ function add(method: string, pattern: string, roles: Role[], handler: Handler) {
           files++;
           if (name !== 'file' || files > 1) throw new HttpError(400, 'LIMIT_UNEXPECTED_FILE');
           if (value.size > 32 * 1024 * 1024) throw new HttpError(413, 'LIMIT_FILE_SIZE');
-          req.file = { originalname: value.name, mimetype: value.type, buffer: new Uint8Array(await value.arrayBuffer()), plainText: value.type === 'text/plain' || /\.txt$/i.test(value.name) };
+          const workbook = /(?:\.xlsx)$/i.test(value.name) || value.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+          req.file = { originalname: value.name, mimetype: value.type, buffer: new Uint8Array(await value.arrayBuffer()), plainText: value.type === 'text/plain' || /\.txt$/i.test(value.name), workbook };
         }
       }
       if (fields > 5 || fields + files > 6) throw new HttpError(400, 'LIMIT_PART_COUNT');
@@ -189,14 +190,22 @@ register.post('/api/menu/imports', manager, async (req, res, next) => {
   const file = req.file; const currencyCheck = z.string().regex(/^[A-Z]{3}$/).safeParse(req.body?.currency || 'EGP');
   if (!file) return res.status(400).json({ error: 'menu_pdf_required' });
   if (!currencyCheck.success) return res.status(400).json({ error: 'invalid_import_currency' });
-  if (!file.plainText && (file.mimetype !== 'application/pdf' || file.buffer.length < 8 || new TextDecoder().decode(file.buffer.subarray(0, 5)) !== '%PDF-')) return res.status(415).json({ error: 'valid_pdf_required' });
+  if (!file.plainText && !file.workbook && (file.mimetype !== 'application/pdf' || file.buffer.length < 8 || new TextDecoder().decode(file.buffer.subarray(0, 5)) !== '%PDF-')) return res.status(415).json({ error: 'valid_pdf_required' });
   let key: string;
   try { key = requiredIdempotencyKey(req); } catch (error: any) { return res.status(error.status || 400).json({ error: error.code || 'idempotency_key_required' }); }
   const actor = userOf(req); const sourceSha = createHash('sha256').update(file.buffer).digest('hex');
   try {
     let extracted: Awaited<ReturnType<typeof extractMenuDocument>> | null = null; let parseError: any = null;
-    try { extracted = await extractMenuDocument(file.buffer, file.plainText, req.body.text); } catch (error: any) { parseError = error; }
-    const textCandidates: MenuCandidate[] = extracted ? parseMenuText(extracted.text, currencyCheck.data) : [];
+    let textCandidates: MenuCandidate[] = [];
+    try {
+      if (file.workbook) {
+        textCandidates = await parseMenuWorkbook(file.buffer, currencyCheck.data);
+        extracted = { text: '', pageCount: 1, unreadablePages: [], imageOnly: false, ocrUsed: false, ocrAvailable: false, textExtractor: 'xlsx' };
+      } else {
+        extracted = await extractMenuDocument(file.buffer, file.plainText, req.body.text);
+        textCandidates = parseMenuText(extracted.text, currencyCheck.data);
+      }
+    } catch (error: any) { parseError = error; }
     const existingRows = await pool.rows("SELECT i.id,i.name,i.name_ar,i.description,i.price_minor,i.currency,i.variants_json,i.addons_json,c.name AS category,c.name_ar AS category_ar FROM menu_items i JOIN menu_categories c ON c.id=i.category_id WHERE i.active=TRUE ORDER BY c.name,i.name LIMIT 1000");
     const existing = existingRows as any[];
     const candidateGroups = new Map<string, number>();

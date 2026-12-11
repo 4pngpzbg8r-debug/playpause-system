@@ -2,6 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 import { rows, first, fromJson, withTransaction, type TxConnection } from '../db.server';
 import { findIdempotent, lockAppState, requiredIdempotencyKey, requireUser, saveIdempotent, writeAudit, writeEvent, readJson, json, HttpError } from '../http.server';
+import { publicImageUrl } from './storage.server';
 import type { ApiRoute } from './router.server';
 
 export const routes: ApiRoute[] = [];
@@ -9,6 +10,14 @@ const UUID = z.string().uuid();
 const paymentMethod = z.enum(['cash', 'instapay', 'card', 'other']);
 const planSchema = z.object({ name: z.string().trim().min(1).max(191), description: z.string().trim().max(1000).nullable().optional(), priceMinor: z.number().int().safe().min(0), currency: z.string().regex(/^[A-Z]{3}$/), validityDays: z.number().int().min(1).max(3650), discountPercent: z.number().min(0).max(100), coveredChildren: z.number().int().min(1).max(20).default(1), usageLimit: z.number().int().min(1).max(100000).nullable().optional(), active: z.boolean().default(true) }).strict();
 const customerSchema = z.object({ name: z.string().trim().min(1).max(191), phone: z.string().trim().max(40).nullable().optional(), email: z.string().trim().email().max(254).nullable().optional(), notes: z.string().trim().max(1000).nullable().optional() }).strict();
+const cardSchema = z.object({
+  childName: z.string().trim().min(1).max(191),
+  childAge: z.number().int().min(0).max(120),
+  parentName: z.string().trim().min(1).max(191),
+  parentPhone: z.string().trim().min(1).max(40),
+  referenceCode: z.string().trim().regex(/^PP-[A-Z0-9-]{6,32}$/),
+  photoKey: z.string().regex(/^playpause\/membership\/[0-9a-f-]{36}\.(?:png|jpg|webp)$/i).nullable().optional(),
+}).strict();
 function paymentKey(key: string, suffix: string) { return createHash('sha256').update(`${key}:${suffix}`).digest('hex'); }
 async function membershipEnabled(connection: Pick<TxConnection, 'first'>) {
   const state = await connection.first('SELECT memberships_enabled FROM app_state WHERE id=1');
@@ -60,7 +69,7 @@ routes.push({ method: 'GET', pattern: '/api/memberships', handler: async ({ requ
     const enabled = await membershipEnabled({ first });
     const plans = await rows('SELECT id,name,description,price_minor,currency,validity_days,discount_percent,covered_children,usage_limit,active,version FROM membership_plans ORDER BY active DESC,name LIMIT 100');
     const memberships = await rows('SELECT m.id,m.customer_id,c.name AS customer_name,m.plan_id,p.name AS plan_name,m.previous_membership_id,m.starts_at,m.expires_at,m.status,m.uses_count,p.usage_limit,m.plan_snapshot,COALESCE(mv.version,1) AS version FROM memberships m JOIN customers c ON c.id=m.customer_id JOIN membership_plans p ON p.id=m.plan_id LEFT JOIN membership_versions mv ON mv.membership_id=m.id ORDER BY m.created_at DESC LIMIT 200');
-    return json({ enabled, plans: plans.map((x: any) => ({ id: x.id, name: x.name, description: x.description, priceMinor: Number(x.price_minor), currency: x.currency, validityDays: Number(x.validity_days), discountPercent: Number(x.discount_percent), coveredChildren: Number(x.covered_children), usageLimit: x.usage_limit === null ? null : Number(x.usage_limit), active: Boolean(x.active), version: Number(x.version) })), memberships: memberships.map((x: any) => { const snapshot = fromJson<any>(x.plan_snapshot, {}); return { id: x.id, customerId: x.customer_id, customerName: x.customer_name, planId: x.plan_id, planName: snapshot.name || x.plan_name, previousMembershipId: x.previous_membership_id, startsAt: x.starts_at, expiresAt: x.expires_at, status: x.status, usesCount: Number(x.uses_count), usageLimit: snapshot.usageLimit === null || snapshot.usageLimit === undefined ? null : Number(snapshot.usageLimit), version: Number(x.version), planSnapshot: snapshot }; }) });
+    return json({ enabled, plans: plans.map((x: any) => ({ id: x.id, name: x.name, description: x.description, priceMinor: Number(x.price_minor), currency: x.currency, validityDays: Number(x.validity_days), discountPercent: Number(x.discount_percent), coveredChildren: Number(x.covered_children), usageLimit: x.usage_limit === null ? null : Number(x.usage_limit), active: Boolean(x.active), version: Number(x.version) })), memberships: memberships.map((x: any) => { const snapshot = fromJson<any>(x.plan_snapshot, {}); const card = snapshot.card ? { ...snapshot.card, photoUrl: snapshot.card.photoKey ? publicImageUrl(snapshot.card.photoKey) : null } : null; return { id: x.id, customerId: x.customer_id, customerName: x.customer_name, planId: x.plan_id, planName: snapshot.name || x.plan_name, previousMembershipId: x.previous_membership_id, startsAt: x.starts_at, expiresAt: x.expires_at, status: x.status, usesCount: Number(x.uses_count), usageLimit: snapshot.usageLimit === null || snapshot.usageLimit === undefined ? null : Number(snapshot.usageLimit), version: Number(x.version), planSnapshot: snapshot, card }; }) });
   } catch (error) { throw error; }
 } });
 
@@ -129,7 +138,8 @@ routes.push({ method: 'POST', pattern: '/api/memberships', handler: async ({ req
   const customerId = UUID.safeParse(body?.customerId); const planId = UUID.safeParse(body?.planId);
   const previousId = body?.previousMembershipId == null ? null : UUID.safeParse(body.previousMembershipId);
   const method = paymentMethod.safeParse(body?.paymentMethod || 'cash');
-  if (!customerId.success || !planId.success || previousId && !previousId.success || !method.success) return json({ error: 'invalid_membership_purchase' }, 400);
+  const card = body?.card == null ? null : cardSchema.safeParse(body.card);
+  if (!customerId.success || !planId.success || previousId && !previousId.success || !method.success || (body?.card != null && !card?.success)) return json({ error: 'invalid_membership_purchase' }, 400);
   let key: string;
   try { key = requiredIdempotencyKey(request); } catch (error: any) { return json({ error: error.code || 'idempotency_key_required' }, error.status || 400); }
   try {
@@ -153,11 +163,16 @@ routes.push({ method: 'POST', pattern: '/api/memberships', handler: async ({ req
       if (Number(plan.price_minor) > 0 && !shiftId) throw new HttpError(409, 'kids_shift_required', 'Open the Kids Area shift before accepting membership payment.');
       if (Number(plan.price_minor) > 0 && shiftRows[0]?.currency !== plan.currency) throw new HttpError(409, 'shift_currency_mismatch', 'The Kids Area shift uses a different currency. Close it and open a new shift before selling this plan.');
       const id = randomUUID();
-      const snapshot = { id: plan.id, name: plan.name, description: plan.description, priceMinor: Number(plan.price_minor), currency: plan.currency, validityDays: Number(plan.validity_days), discountPercent: Number(plan.discount_percent), coveredChildren: Number(plan.covered_children), usageLimit: plan.usage_limit === null ? null : Number(plan.usage_limit) };
+      const cardData = card?.success ? card.data : null;
+      if (cardData) {
+        const duplicateCode = await connection.first('SELECT id FROM memberships WHERE plan_snapshot->\'card\'->>\'referenceCode\'=? LIMIT 1', [cardData.referenceCode]);
+        if (duplicateCode) throw new HttpError(409, 'membership_reference_code_exists', 'That membership reference code already exists.');
+      }
+      const snapshot = { id: plan.id, name: plan.name, description: plan.description, priceMinor: Number(plan.price_minor), currency: plan.currency, validityDays: Number(plan.validity_days), discountPercent: Number(plan.discount_percent), coveredChildren: Number(plan.covered_children), usageLimit: plan.usage_limit === null ? null : Number(plan.usage_limit), card: cardData };
       await connection.execute('INSERT INTO memberships (id,customer_id,plan_id,previous_membership_id,starts_at,expires_at,status,uses_count,plan_snapshot,created_by) VALUES (?,?,?,?,?,?,\'active\',0,?,?)', [id, customerId.data, planId.data, previous?.id || null, start, end, JSON.stringify(snapshot), actor.id]);
       await connection.execute('INSERT INTO membership_versions (membership_id,version) VALUES (?,1)', [id]);
       if (Number(plan.price_minor) > 0) await connection.execute('INSERT INTO payments (id,business_type,business_id,shift_id,kind,amount_minor,currency,method,idempotency_key,created_by) VALUES (?,\'membership\',?,?,\'payment\',?,?,?,?,?)', [randomUUID(), id, shiftId, plan.price_minor, plan.currency, method.data, paymentKey(key, 'purchase'), actor.id]);
-      const response = { membership: { id, customerId: customerId.data, planId: planId.data, previousMembershipId: previous?.id || null, startsAt: start, expiresAt: end, status: 'active', planSnapshot: snapshot } };
+      const response = { membership: { id, customerId: customerId.data, planId: planId.data, previousMembershipId: previous?.id || null, startsAt: start, expiresAt: end, status: 'active', planSnapshot: snapshot, card: cardData ? { ...cardData, photoUrl: cardData.photoKey ? publicImageUrl(cardData.photoKey) : null } : null } };
       await writeEvent(connection, actor.id, 'membership', id, previous ? 'renewed' : 'created', { id, customerId: customerId.data, planId: planId.data, expiresAt: end }, ['management', 'kids_cashier']);
       const event = true;
       await writeAudit(connection, actor.id, previous ? 'membership.renewed' : 'membership.created', 'membership', id, null, { customerId: customerId.data, planId: planId.data, priceMinor: Number(plan.price_minor) });
