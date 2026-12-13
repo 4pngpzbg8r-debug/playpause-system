@@ -36,7 +36,10 @@ function shiftPayload(row: Record<string, any>) {
     status: row.status,
     currency: row.currency,
     openedBy: row.opened_by,
+    openedByUsername: row.opened_by_username || row.opened_by_display_name || row.opened_by,
+    openedByDisplayName: row.opened_by_display_name || row.opened_by_username || row.opened_by,
     closedBy: row.closed_by,
+    closedByUsername: row.closed_by_username || row.closed_by_display_name || row.closed_by,
     openingFloatMinor: Number(row.opening_float_minor),
     expectedMinor: Number(row.expected_minor),
     actualMinor: row.actual_minor === null ? null : Number(row.actual_minor),
@@ -99,7 +102,11 @@ export const routes: ApiRoute[] = [
       }
       const chosen = area || roleArea(role);
       const shifts = await rows(
-        `SELECT * FROM shifts ${chosen ? 'WHERE area=?' : ''} ORDER BY opened_at DESC LIMIT 100`,
+        `SELECT s.*, opener.username AS opened_by_username, opener.display_name AS opened_by_display_name, closer.username AS closed_by_username, closer.display_name AS closed_by_display_name
+         FROM shifts s
+         LEFT JOIN app_users opener ON opener.id=s.opened_by
+         LEFT JOIN app_users closer ON closer.id=s.closed_by
+         ${chosen ? 'WHERE s.area=?' : ''} ORDER BY s.opened_at DESC LIMIT 100`,
         chosen ? [chosen] : [],
       );
       return json({ shifts: shifts.map(shiftPayload) });

@@ -289,6 +289,14 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     const remaining = new Date(ticket.expectedEndAt).getTime() - now;
     return remaining > 0 && remaining <= 30 * 60_000;
   }).length;
+  const timelineStart = Math.floor((now - 2 * 60 * 60_000) / (30 * 60_000)) * (30 * 60_000);
+  const timelineEnd = Math.max(
+    timelineStart + 8 * 60 * 60_000,
+    ...active.map((ticket: any) => new Date(ticket.expectedEndAt).getTime() + 60 * 60_000),
+  );
+  const timelineWidth = timelineEnd - timelineStart;
+  const timelineTicks = Array.from({ length: Math.floor(timelineWidth / (30 * 60_000)) + 1 }, (_, index) => timelineStart + index * 30 * 60_000);
+  const timelinePosition = (value: string | number) => `${Math.max(0, Math.min(100, ((new Date(value).getTime() - timelineStart) / timelineWidth) * 100))}%`;
 
   // Escape closes the top-most modal; previously only the details modal
   // responded, leaving checkout/refund/receipt dialogs keyboard-trapped.
@@ -347,6 +355,18 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
       </div>
     </Card>
     </div>
+    <Card className="kids-timeline-card">
+      <SectionTitle extra={<div className="timeline-legend"><span className="timeline-legend-item timeline-legend-safe">{lang === 'ar' ? 'نشطة' : 'Active'}</span><span className="timeline-legend-item timeline-legend-warning">{lang === 'ar' ? 'تقترب' : 'Near expiry'}</span><span className="timeline-legend-item timeline-legend-expired">{lang === 'ar' ? 'إضافي' : 'Overtime'}</span></div>}>{lang === 'ar' ? 'الجدول الزمني المباشر' : 'Live session timeline'}</SectionTitle>
+      <p className="subtle-note">{lang === 'ar' ? 'اضغط على أي جلسة لفتح تفاصيل التذكرة. يعتمد الجدول على أوقات الدخول والانتهاء المحفوظة فعلياً.' : 'Click any session to open its ticket details. The timeline uses the saved check-in and expected departure timestamps.'}</p>
+      {active.length === 0 ? <EmptyState title={lang === 'ar' ? 'لا توجد جلسات لعرضها' : 'No sessions to plot'} /> : <div className="kids-timeline-scroll" ref={(node) => { if (node && now >= timelineStart) node.scrollLeft = Math.max(0, ((now - timelineStart) / timelineWidth) * node.scrollWidth - node.clientWidth * 0.42); }}>
+        <div className="kids-timeline" style={{ minWidth: `${Math.max(760, timelineTicks.length * 92)}px` }}>
+          <div className="timeline-axis">{timelineTicks.map((tick) => <span key={tick} style={{ left: timelinePosition(tick) }}>{new Date(tick).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en', { hour: '2-digit', minute: '2-digit', numberingSystem: 'latn' })}</span>)}</div>
+          <div className="timeline-grid">{timelineTicks.map((tick) => <i key={tick} style={{ left: timelinePosition(tick) }} />)}</div>
+          <div className="timeline-now" style={{ left: timelinePosition(now) }}><span>{lang === 'ar' ? 'الآن' : 'Now'}</span></div>
+          <div className="timeline-lanes">{active.map((ticket: any, index: number) => { const tone = ticketTone(ticket); const start = new Date(ticket.startedAt).getTime(); const end = new Date(ticket.expectedEndAt).getTime(); return <button type="button" key={ticket.id} className={`timeline-session timeline-session-${tone}`} style={{ left: timelinePosition(start), width: `${Math.max(5, ((end - start) / timelineWidth) * 100)}%`, top: `${index * 54 + 8}px` }} onClick={() => openTicketDetails(ticket)} title={`${ticket.childName} · ${clockTime(ticket.startedAt)}–${clockTime(ticket.expectedEndAt)}`}><strong>{ticket.childName}</strong><small>#{ticketNumber(ticket)} · {statusTextFor(ticket)}</small></button>; })}</div>
+        </div>
+      </div>}
+    </Card>
     <Card className="ticket-list-card current-sessions-card">
       <SectionTitle extra={<Button kind="quiet" onClick={() => void refresh()}>{text('refresh')}</Button>}>{lang === 'ar' ? 'الجلسات الحالية' : 'Current sessions'}</SectionTitle>
       <label className="session-search"><Search size={17}/><span className="sr-only">{lang === 'ar' ? 'ابحث برقم التذكرة أو اسم الطفل أو ولي الأمر أو الهاتف' : 'Search by ticket number, child, parent, or mobile number'}</span><Input value={sessionSearch} onChange={(event) => setSessionSearch(event.target.value)} placeholder={lang === 'ar' ? 'ابحث برقم التذكرة أو الطفل أو ولي الأمر أو الهاتف' : 'Search ticket number, child, parent, or mobile'} maxLength={191}/></label>

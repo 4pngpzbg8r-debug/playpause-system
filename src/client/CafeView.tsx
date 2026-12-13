@@ -60,9 +60,12 @@ export function CafeView({ user, data, lang, text, refresh, notify }: ViewProps)
 
   const load = async () => {
     try {
-      const orderResult = await api<any>('/api/public/cafe/orders');
+      const [orderResult, tableResult] = await Promise.all([
+        api<any>('/api/public/cafe/orders'),
+        api<any>('/api/public/cafe/tables'),
+      ]);
       setOrders(orderResult.orders || []);
-      const tableResult = await api<any>('/api/public/cafe/tables'); const nextTables = tableResult.tables || [];
+      const nextTables = tableResult.tables || [];
       setTables(nextTables);
       setSelectedTableId((current) => current || String(nextTables.find((table: any) => table.active && table.status === 'free')?.id || nextTables.find((table: any) => table.active)?.id || ''));
       setLoadError('');
