@@ -430,3 +430,23 @@ html[dir="rtl"] .messenger-message.mine { border-radius:15px 15px 15px 5px; }
 .sr-only { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0; }
 @media (max-width:900px) { .session-insights { grid-template-columns:repeat(2,minmax(0,1fr)); }.kids-booking-layout { grid-template-columns:1fr; }.kids-live-insights { position:static; } }
 @media (max-width:680px) { .session-insights { gap:8px; }.session-insight { padding:10px; }.session-insight strong { font-size:.96rem; }.ticket-notes-panel { grid-template-columns:1fr; }.session-detail-modal .ticket-summary { grid-template-columns:auto minmax(0,1fr); }.session-detail-modal .ticket-status-clock,.session-detail-modal .ticket-money { grid-column:2; }.session-detail-modal .ticket-controls { align-items:stretch; } }
+
+/* Session countdowns remain readable on touch-width screens without a forced wide table. */
+@media (max-width:820px) {
+  .session-table { overflow:visible; border:0; }
+  .session-table-header { display:none; }
+  .session-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px 14px; min-width:0; margin-top:9px; padding:13px; border:1px solid var(--border); border-inline-start:3px solid var(--info); border-radius:13px; text-align:start; }
+  .session-row-safe { border-inline-start-color:var(--success); }
+  .session-row-warning { border-inline-start-color:var(--warning); }
+  .session-row-critical,.session-row-expired { border-inline-start-color:var(--danger); }
+  .session-row>span:not(.session-person) { display:grid; align-content:start; gap:4px; min-width:0; color:var(--foreground); font-size:.8rem; }
+  .session-row>span:not(.session-person)::before { color:var(--muted-2); content:attr(data-label); font-size:.67rem; font-weight:700; }
+  .session-person { grid-column:1/-1; padding-bottom:8px; border-bottom:1px solid var(--border); }
+  .session-phone { direction:ltr; text-align:start; overflow-wrap:anywhere; }
+  .session-time .session-progress-track { align-self:center; width:100%; }
+}
+@media (max-width:520px) {
+  .session-row { gap:10px; padding:11px; }
+  .dashboard-operational-grid { grid-template-columns:1fr; }
+  .quick-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

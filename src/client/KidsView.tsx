@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Baby, Clock3, MessageCircle, Phone, Printer, Search, X } from 'lucide-react';
 import { api, formatMoney, idempotencyKey, moneyMajorString, moneyMinor } from './api.js';
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, SectionTitle, TableWrap, formatDate } from './components.js';
@@ -55,6 +55,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
   const [busy, setBusy] = useState(false);
   const [extendBy, setExtendBy] = useState<Record<string, string>>({});
   const [now, setNow] = useState(Date.now());
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState('');
   const [sessionSearch, setSessionSearch] = useState('');
   const [selectedTicket, setSelectedTicket] = useState<any>(null);
@@ -295,6 +296,11 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     ...active.map((ticket: any) => new Date(ticket.expectedEndAt).getTime() + 60 * 60_000),
   );
   const timelineWidth = timelineEnd - timelineStart;
+  useEffect(() => {
+    const node = timelineScrollRef.current;
+    if (!node || now < timelineStart) return;
+    node.scrollLeft = Math.max(0, ((now - timelineStart) / timelineWidth) * node.scrollWidth - node.clientWidth * 0.42);
+  }, [timelineStart, timelineWidth]);
   const timelineTicks = Array.from({ length: Math.floor(timelineWidth / (30 * 60_000)) + 1 }, (_, index) => timelineStart + index * 30 * 60_000);
   const timelinePosition = (value: string | number) => `${Math.max(0, Math.min(100, ((new Date(value).getTime() - timelineStart) / timelineWidth) * 100))}%`;
 
@@ -358,7 +364,7 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
     <Card className="kids-timeline-card">
       <SectionTitle extra={<div className="timeline-legend"><span className="timeline-legend-item timeline-legend-safe">{lang === 'ar' ? 'نشطة' : 'Active'}</span><span className="timeline-legend-item timeline-legend-warning">{lang === 'ar' ? 'تقترب' : 'Near expiry'}</span><span className="timeline-legend-item timeline-legend-expired">{lang === 'ar' ? 'إضافي' : 'Overtime'}</span></div>}>{lang === 'ar' ? 'الجدول الزمني المباشر' : 'Live session timeline'}</SectionTitle>
       <p className="subtle-note">{lang === 'ar' ? 'اضغط على أي جلسة لفتح تفاصيل التذكرة. يعتمد الجدول على أوقات الدخول والانتهاء المحفوظة فعلياً.' : 'Click any session to open its ticket details. The timeline uses the saved check-in and expected departure timestamps.'}</p>
-      {active.length === 0 ? <EmptyState title={lang === 'ar' ? 'لا توجد جلسات لعرضها' : 'No sessions to plot'} /> : <div className="kids-timeline-scroll" ref={(node) => { if (node && now >= timelineStart) node.scrollLeft = Math.max(0, ((now - timelineStart) / timelineWidth) * node.scrollWidth - node.clientWidth * 0.42); }}>
+      {active.length === 0 ? <EmptyState title={lang === 'ar' ? 'لا توجد جلسات لعرضها' : 'No sessions to plot'} /> : <div className="kids-timeline-scroll" ref={timelineScrollRef}>
         <div className="kids-timeline" style={{ minWidth: `${Math.max(760, timelineTicks.length * 92)}px` }}>
           <div className="timeline-axis">{timelineTicks.map((tick) => <span key={tick} style={{ left: timelinePosition(tick) }}>{new Date(tick).toLocaleTimeString(lang === 'ar' ? 'ar-EG' : 'en', { hour: '2-digit', minute: '2-digit', numberingSystem: 'latn' })}</span>)}</div>
           <div className="timeline-grid">{timelineTicks.map((tick) => <i key={tick} style={{ left: timelinePosition(tick) }} />)}</div>
@@ -376,12 +382,12 @@ export function KidsView({ user, data, lang, text, refresh, notify }: ViewProps)
           const tone = ticketTone(ticket);
           const progress = progressPercent(ticket);
           return <button type="button" key={ticket.id} className={`session-row session-row-${tone}`} onClick={() => openTicketDetails(ticket)} aria-label={`${lang === 'ar' ? 'تفاصيل جلسة' : 'Session details'}: ${ticket.childName}, #${ticketNumber(ticket)}`}>
-            <span className="session-person"><strong>{ticket.childName}</strong><small>#{ticketNumber(ticket)}</small></span>
-            <span>{guardianName(ticket)}</span>
-            <span className="session-phone">{ticket.parentPhone || '—'}</span>
-            <span className={`session-time session-progress-${tone}`}><strong>{statusTextFor(ticket)}</strong><span className="session-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><span style={{ width: `${progress}%` }}/></span></span>
-            <span className="session-money"><strong>{fmt(ticket.paidMinor)}</strong><small>{lang === 'ar' ? 'متبقي' : 'Due'}: {fmt(Math.max(0, ticket.totalMinor - ticket.paidMinor))}</small></span>
-            <span className="session-entry"><strong>{clockTime(ticket.startedAt)}</strong><small>{clockTime(ticket.expectedEndAt)}</small></span>
+            <span className="session-person" data-label={lang === 'ar' ? 'الطفل / التذكرة' : 'Child / ticket'}><strong>{ticket.childName}</strong><small>#{ticketNumber(ticket)}</small></span>
+            <span data-label={lang === 'ar' ? 'ولي الأمر' : 'Parent'}>{guardianName(ticket)}</span>
+            <span className="session-phone" data-label={lang === 'ar' ? 'الهاتف' : 'Mobile'}>{ticket.parentPhone || '—'}</span>
+            <span className={`session-time session-progress-${tone}`} data-label={lang === 'ar' ? 'الوقت' : 'Time progress'}><strong>{statusTextFor(ticket)}</strong><span className="session-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><span style={{ width: `${progress}%` }}/></span></span>
+            <span className="session-money" data-label={lang === 'ar' ? 'المدفوع / المتبقي' : 'Paid / due'}><strong>{fmt(ticket.paidMinor)}</strong><small>{lang === 'ar' ? 'متبقي' : 'Due'}: {fmt(Math.max(0, ticket.totalMinor - ticket.paidMinor))}</small></span>
+            <span className="session-entry" data-label={lang === 'ar' ? 'الدخول / الانتهاء' : 'Entry / finish'}><strong>{clockTime(ticket.startedAt)}</strong><small>{clockTime(ticket.expectedEndAt)}</small></span>
           </button>;
         })}
       </div>}

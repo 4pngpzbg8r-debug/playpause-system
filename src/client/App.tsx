@@ -252,8 +252,23 @@ export function App() {
       catch { /* No charge or notification is claimed when the server is unavailable. */ }
       finally { running = false; }
     };
-    void sweep(); const timer = window.setInterval(() => void sweep(), 60_000);
-    return () => { stopped = true; window.clearInterval(timer); };
+    const resumeSweep = () => {
+      if (!document.hidden && window.navigator.onLine) void sweep();
+    };
+    void sweep();
+    const timer = window.setInterval(() => void sweep(), 60_000);
+    document.addEventListener('visibilitychange', resumeSweep);
+    window.addEventListener('focus', resumeSweep);
+    window.addEventListener('online', resumeSweep);
+    window.addEventListener('pageshow', resumeSweep);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', resumeSweep);
+      window.removeEventListener('focus', resumeSweep);
+      window.removeEventListener('online', resumeSweep);
+      window.removeEventListener('pageshow', resumeSweep);
+    };
   }, [auth, me, refresh]);
 
   const signIn = async (event: React.FormEvent) => {

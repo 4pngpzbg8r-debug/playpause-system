@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Baby, Boxes, Coffee, FileBarChart2, MessageCircle, RefreshCw, ShieldCheck, Users, WalletCards } from 'lucide-react';
 import { formatMoney } from './api.js';
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTitle, formatDate } from './components.js';
@@ -24,7 +25,12 @@ export function DashboardView({ data, lang, text, refresh, network, notify, onli
   const groupedTotal=(kind:string)=>{const totals=aggregatePaymentsByCurrency(payments,kind);return totals.length?totals.map((x)=>formatMoney(x.totalMinor,x.currency,lang)).join(' · '):formatMoney(0,currency,lang);};
   const tickets=data.tickets.filter((x:any)=>x.status==='active').length;
   const activeTickets=data.tickets.filter((x:any)=>x.status==='active');
-  const now=Date.now();
+  const [now,setNow]=useState(0);
+  useEffect(()=>{
+    setNow(Date.now());
+    const timer=window.setInterval(()=>setNow(Date.now()),15_000);
+    return()=>window.clearInterval(timer);
+  },[]);
   const approaching=activeTickets.filter((x:any)=>{const remaining=new Date(x.expectedEndAt).getTime()-now;return remaining>0&&remaining<=30*60_000;}).length;
   const expired=activeTickets.filter((x:any)=>new Date(x.expectedEndAt).getTime()<=now).length;
   const expectedRevenue=activeTickets.reduce((sum:number,x:any)=>sum+Number(x.totalMinor||0),0);
