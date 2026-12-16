@@ -6,6 +6,7 @@
 
 ## Open
 - [ ] Resolve the current Kids Area/Dashboard errors, stabilize the automatic ticket-time check, and improve both page layouts without changing business rules.
+- [ ] GitHub updates requested: explain the supported project-sync path; this agent cannot pull/fetch GitHub changes into Lovable.
 - [ ] Create a Kids Area ticket format matching the uploaded reference; verify live pricing, hour-based duration, printing, timers, color indicators, ticket selection, expired-session handling, and search/history.
 - [ ] Menu PDF import only handles UTF-8 text or PDF with pre-extracted `text`; PDF-only uploads return 422. Options: add a worker-compatible PDF text extractor, or document the txt/pre-extracted path with the user.
 - [ ] Production runtime role equivalence for the API connection (verified only for `sandbox_exec` in dev).
